@@ -1,0 +1,61 @@
+import { expect, test, type Page } from '@playwright/test'
+
+// The flows of the requirements' section 3, through the UI only, on the synthetic stream that
+// `dalsegno-e2e-seed` makes: change 1 added a 30 s part to a version that looped every 120 s.
+// Exports land in a temporary library, and a fake Plex lists them. Nothing reaches YouTube.
+
+const CHANGE = '/changes/1'
+/** Candidates, previews and exports run ffmpeg in the service. */
+const SERVICE_WORK = 120_000
+
+test.describe.configure({ mode: 'serial' })
+
+async function clipMade(page: Page) {
+  await expect(page.getByRole('main').getByRole('status')).toContainText('The clip is made.')
+}
+
+async function exportAndConfirm(page: Page) {
+  await page.getByRole('button', { name: 'Export', exact: true }).click()
+  await expect(page.getByText('Plex has the clip')).toBeVisible({ timeout: SERVICE_WORK })
+  await expect(page.getByText(/Example TV\//)).toBeVisible()
+}
+
+test('an addition goes from its change to the library and Plex', async ({ page }) => {
+  test.setTimeout(3 * SERVICE_WORK)
+  // The change's notification links here.
+  await page.goto(CHANGE)
+  await page
+    .getByRole('group', { name: 'New version' })
+    .getByRole('button', { name: /^new,/ })
+    .click()
+  await page.getByRole('button', { name: 'Make clip', exact: true }).click()
+  await clipMade(page)
+  const row = page.getByRole('row', { name: /addition/ })
+  await row.getByRole('link', { name: 'Edit boundaries' }).click()
+
+  const end = page.getByRole('region', { name: 'End' })
+  await end.getByRole('button', { name: /^Use / }).first().click({ timeout: SERVICE_WORK })
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByRole('main').getByRole('status')).toContainText('Saved.')
+  await page.getByRole('link', { name: 'Export', exact: true }).click()
+
+  await expect(page.getByLabel('Name')).toHaveValue(/^Example TV \d{8}-\d{4} Added \(\d{4}\)$/)
+  await page.getByLabel('Artist').fill('Someone')
+  await page.getByRole('button', { name: 'Show frame' }).click()
+  await expect(page.getByRole('img', { name: /Poster frame at/ })).toBeVisible()
+  await exportAndConfirm(page)
+})
+
+test('a version that looped for a cycle is exported whole', async ({ page }) => {
+  test.setTimeout(2 * SERVICE_WORK)
+  await page.goto(CHANGE)
+  await page.getByRole('button', { name: 'Make clip: Old version, whole cycle' }).click()
+  await clipMade(page)
+  const row = page.getByRole('row', { name: /cycle/ })
+  await row.getByRole('link', { name: 'Export', exact: true }).click()
+
+  // The first version is named by its date alone, and its cycle lies in its time on air.
+  await expect(page.getByLabel('Name')).toHaveValue(/^Example TV \d{8} \(\d{4}\)$/)
+  await expect(page.getByText('Export anyway')).toHaveCount(0)
+  await exportAndConfirm(page)
+})
