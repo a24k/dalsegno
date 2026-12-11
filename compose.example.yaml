@@ -24,5 +24,10 @@ services:
       DALSEGNO_PUBLIC_URL: "${DALSEGNO_PUBLIC_URL:-}"
       # A summary of every stream once a day, at this time in Japan.
       # DALSEGNO_DAILY_SUMMARY: "09:00"
+      # Exported files: octal mode, and uid:gid when the library needs another owner.
+      # DALSEGNO_LIBRARY_MODE: "640"
+      # DALSEGNO_LIBRARY_OWNER: "1000:1000"
       DALSEGNO_PLEX_URL: "${DALSEGNO_PLEX_URL:-}"
       DALSEGNO_PLEX_TOKEN: "${DALSEGNO_PLEX_TOKEN:-}"
+      # The Plex library section that exports land in; Plex is asked only when this is set too.
+      # DALSEGNO_PLEX_SECTION: "1"

@@ -349,3 +349,17 @@ returns. It reads even with no page subscribed, so a page that subscribes and th
 nothing in between. Events have no history: a page refetches whenever its connection opens, and
 when the service tells it that it fell behind a bounded buffer, so a slow page never holds up the
 service. Updates arrive within about a second, which suits screens a person watches.
+
+### D-34 One export builds and publishes a clip
+
+Until M6 the CLI cut a range given as `sq` and length with `cut`, and moved the folder with
+`publish`, each in process with its own library and Plex options. A draft clip now carries the
+cut, and the service holds the library and Plex settings.
+
+**Decision.** `POST /clips/{id}/export` and `dalsegno export <clip>` replace `cut`, `publish` and
+the in-process `candidates`. One job builds the folder and, unless publishing is turned off,
+moves it into the library and asks Plex; exporting a clip that was only built publishes it. The
+draft becomes the exported clip under the same ID only once its folder is built, so a failed build
+leaves a draft that can still be reshaped. The library's mode and owner and the Plex section are
+bootstrap settings (`DALSEGNO_LIBRARY_MODE`, `DALSEGNO_LIBRARY_OWNER`, `DALSEGNO_PLEX_SECTION`), as
+the library and Plex token already were (D-24).

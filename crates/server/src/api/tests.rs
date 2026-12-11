@@ -36,6 +36,7 @@ fn services(library: &Library) -> Services {
         acquisition,
         settings,
         bootstrap: json!({ "data": "/data", "webhook": true }),
+        destination: None,
     }
 }
 

@@ -2,7 +2,7 @@
 //! closing a change.
 
 use crate::error::AcquireError;
-use crate::export::{HOLD_AFTER_CLOSE_MS, MAX_CLIP_SECONDS};
+use crate::export::{EXPORT, HOLD_AFTER_CLOSE_MS, MAX_CLIP_SECONDS};
 use dalsegno_store::clips::{ClipKind, ClipState, ClipStatus, NewDraft};
 use dalsegno_store::database::Database;
 
@@ -108,6 +108,12 @@ pub fn edit_clip(
     let clip = read(database, id)?;
     if clip.state != ClipState::Draft {
         return Err(AcquireError::InvalidRequest("the clip has been exported"));
+    }
+    // The export works from the draft as it was queued, so a later edit would be lost.
+    if database.active_clip_job(EXPORT, id)?.is_some() {
+        return Err(AcquireError::InvalidRequest(
+            "the clip is being exported, so it cannot change",
+        ));
     }
     let kind = edit.kind.unwrap_or(clip.kind);
     let start = edit.start.or(clip.start).unwrap_or_default();
@@ -424,6 +430,29 @@ mod tests {
         let result = edit_clip(&database, 99, &ClipEdit::default());
 
         assert!(matches!(result, Err(AcquireError::NotFound("clip"))));
+    }
+
+    #[test]
+    fn a_clip_being_exported_cannot_be_edited() {
+        let (database, change, _) = database();
+        let id = create_clip(&database, &request(change)).unwrap().id;
+        database
+            .enqueue_job(
+                &dalsegno_store::jobs::NewJob {
+                    kind: EXPORT.to_string(),
+                    class: dalsegno_store::jobs::JobClass::Ffmpeg,
+                    target: format!(r#"{{"clip":{id},"request":{{}}}}"#),
+                },
+                0,
+            )
+            .unwrap();
+
+        let error = edit_clip(&database, id, &ClipEdit::default()).unwrap_err();
+
+        assert_eq!(
+            message(error),
+            "invalid request: the clip is being exported, so it cannot change"
+        );
     }
 
     #[test]

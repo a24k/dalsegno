@@ -4,7 +4,9 @@ use api::{ApiState, Services, router};
 use dalsegno_app::acquisition::{Acquisition, AcquisitionOptions, FetchRequest, IpPolicy, Library};
 use dalsegno_app::backfill::DEFAULT_HOURS;
 use dalsegno_app::config::Config;
-use dalsegno_app::export::{CANDIDATES, CandidatesTarget, find_tools};
+use dalsegno_app::export::{
+    CANDIDATES, CandidatesTarget, Destination, EXPORT, ExportTarget, find_tools,
+};
 use dalsegno_app::fetch::FetchLimits;
 use dalsegno_app::lifecycle::{
     ANALYSIS, BACKFILL, FEATURES, FETCH, FetchTarget, PREFETCH, PrefetchTarget, StreamTarget,
@@ -14,7 +16,7 @@ use dalsegno_io::webhook::Webhook;
 use dalsegno_store::jobs::JobRow;
 use dalsegno_store::streams::StreamRow;
 use notifier::Notifier;
-use runner::{JobFuture, JobHandler, JobRunner, record_progress};
+use runner::{JobFuture, JobHandler, JobRunner, record_fraction, record_progress};
 use scheduler::{SWEEP, run_scheduler};
 use std::sync::Arc;
 use supervisor::{FollowFuture, Follower, Supervisor};
@@ -27,6 +29,7 @@ mod catalog;
 mod changes;
 mod editor;
 pub mod events;
+mod export;
 mod known;
 pub mod notifier;
 mod operations;
@@ -40,6 +43,7 @@ mod ui;
 struct Service {
     acquisition: Acquisition,
     library: Library,
+    destination: Option<Destination>,
 }
 
 impl Service {
@@ -68,6 +72,10 @@ impl Service {
                 .await;
             return done.map_err(|error| error.to_string());
         }
+        if kind == EXPORT {
+            let target = ExportTarget::parse(&job.job.target).ok_or_else(invalid)?;
+            return self.export(job.id, target).await;
+        }
         let target = StreamTarget::parse(&job.job.target).ok_or_else(invalid)?;
         let stream = target.stream.as_str();
         let done = match kind {
@@ -89,6 +97,24 @@ impl Service {
 }
 
 impl Service {
+    /// Exports a clip, recording how far it has come on the job.
+    async fn export(&self, job: i64, target: ExportTarget) -> Result<(), String> {
+        let tools = find_tools().map_err(|error| error.to_string())?;
+        let database = self.library.database();
+        let progress = move |fraction| record_fraction(&database, job, fraction);
+        self.acquisition
+            .export(
+                &self.library,
+                &tools,
+                &target,
+                self.destination.as_ref(),
+                &progress,
+            )
+            .await
+            .map(drop)
+            .map_err(|error| error.to_string())
+    }
+
     /// Fetches a range into the library, as `dalsegno fetch` asked, and fails unless all of
     /// it arrived.
     async fn fetch(&self, target: FetchTarget) -> Result<(), String> {
@@ -199,6 +225,7 @@ pub async fn serve(config: &Config, policy: IpPolicy, limits: FetchLimits) -> an
         acquisition: acquisition.clone(),
         settings: settings.clone(),
         bootstrap: config.bootstrap_view(),
+        destination: config.destination(),
     };
     let state = ApiState::new(library.clone(), config.public_url.as_deref(), services);
     let bus = state.events();
@@ -206,6 +233,7 @@ pub async fn serve(config: &Config, policy: IpPolicy, limits: FetchLimits) -> an
     let service = Arc::new(Service {
         acquisition: acquisition.clone(),
         library,
+        destination: config.destination(),
     });
     let runner = Arc::new(JobRunner::new(database.clone(), service.clone()));
     let requeued = runner.recover().map_err(anyhow::Error::msg)?;

@@ -107,6 +107,41 @@ pub struct ClipRow {
     pub plex_status: PlexStatus,
 }
 
+/// A boundary a person confirmed, with what was offered for it (FR-E14).
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewBoundary {
+    /// `start` or `end`.
+    pub edge: &'static str,
+    /// The time chosen, in stream time.
+    pub time: f64,
+    /// The candidates report shown for it, as JSON, when there was one.
+    pub offered: Option<String>,
+}
+
+/// A stored confirmed boundary.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BoundaryRow {
+    /// The clip it belongs to.
+    pub clip_id: i64,
+    /// What was recorded.
+    pub boundary: NewBoundary,
+    /// When it was confirmed, in Unix milliseconds.
+    pub confirmed_at: i64,
+}
+
+/// How an export finished: what the clip became and the boundaries confirmed for it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FinishedExport<'a> {
+    /// The recorded cut.
+    pub clip: &'a NewClip,
+    /// The finished folder.
+    pub output_path: &'a str,
+    /// The boundaries confirmed.
+    pub boundaries: &'a [NewBoundary],
+    /// When, in Unix milliseconds.
+    pub at: i64,
+}
+
 /// A clip still being shaped, before export.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NewDraft {
@@ -393,6 +428,103 @@ impl Database {
         )?;
         Ok(())
     }
+
+    /// Holds a draft's fragments on both tracks while it is exported, replacing any holds an
+    /// earlier attempt left.
+    pub fn hold_draft(
+        &mut self,
+        id: i64,
+        stream_id: i64,
+        itags: [u32; 2],
+        sq_first: u64,
+        sq_last: u64,
+    ) -> Result<(), StoreError> {
+        self.transaction(|transaction| {
+            transaction.execute(
+                "DELETE FROM retention_holds WHERE clip_id = ?1",
+                params![id],
+            )?;
+            for itag in itags {
+                transaction.execute(
+                    "INSERT INTO retention_holds (stream_id, itag, sq_first, sq_last, clip_id)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![stream_id, itag, sq_first as i64, sq_last as i64, id],
+                )?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Turns a draft into an exported clip with its finished folder and confirmed boundaries,
+    /// all or nothing. Returns false when the clip is not a draft.
+    pub fn finish_export(
+        &mut self,
+        id: i64,
+        done: &FinishedExport<'_>,
+    ) -> Result<bool, StoreError> {
+        self.transaction(|transaction| {
+            let clip = done.clip;
+            let changed = transaction.execute(
+                "UPDATE clips SET state = 'exported', name = ?2, kind = ?3, video_itag = ?4,
+                        audio_itag = ?5, sq_first = ?6, sq_last = ?7, duration = ?8,
+                        metadata = ?9, poster_time = ?10, output_path = ?11
+                 WHERE id = ?1 AND state = 'draft'",
+                params![
+                    id,
+                    clip.name,
+                    clip.kind.as_str(),
+                    clip.video_itag,
+                    clip.audio_itag,
+                    clip.sq_first as i64,
+                    clip.sq_last as i64,
+                    clip.duration,
+                    clip.metadata,
+                    clip.poster_time,
+                    done.output_path,
+                ],
+            )?;
+            if changed == 0 {
+                return Ok(false);
+            }
+            transaction.execute(
+                "UPDATE retention_holds SET sq_first = ?2, sq_last = ?3 WHERE clip_id = ?1",
+                params![id, clip.sq_first as i64, clip.sq_last as i64],
+            )?;
+            for boundary in done.boundaries {
+                transaction.execute(
+                    "INSERT INTO confirmed_boundaries (clip_id, edge, time, offered, confirmed_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![id, boundary.edge, boundary.time, boundary.offered, done.at],
+                )?;
+            }
+            Ok(true)
+        })
+    }
+
+    /// Returns the boundaries confirmed for a clip, start first.
+    pub fn clip_boundaries(&self, clip_id: i64) -> Result<Vec<BoundaryRow>, StoreError> {
+        let mut statement = self.connection.prepare(
+            "SELECT clip_id, edge, time, offered, confirmed_at FROM confirmed_boundaries
+             WHERE clip_id = ?1 ORDER BY edge DESC",
+        )?;
+        let rows = statement.query_map(params![clip_id], |row| {
+            let edge: String = row.get(1)?;
+            Ok(BoundaryRow {
+                clip_id: row.get(0)?,
+                boundary: NewBoundary {
+                    edge: match edge.as_str() {
+                        "start" => "start",
+                        "end" => "end",
+                        _ => return Err(invalid(1, &edge)),
+                    },
+                    time: row.get(2)?,
+                    offered: row.get(3)?,
+                },
+                confirmed_at: row.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
 }
 
 #[cfg(test)]
@@ -658,6 +790,121 @@ mod tests {
             (changed, refused, found.kind, found.start, found.end),
             (true, false, ClipKind::Cycle, Some(10.0), Some(20.0))
         );
+    }
+
+    fn hold_count(database: &Database, id: i64) -> i64 {
+        database
+            .connection()
+            .query_row(
+                "SELECT COUNT(*) FROM retention_holds WHERE clip_id = ?1",
+                [id],
+                |row| row.get(0),
+            )
+            .unwrap()
+    }
+
+    fn finished<'a>(clip: &'a NewClip, boundaries: &'a [NewBoundary]) -> FinishedExport<'a> {
+        FinishedExport {
+            clip,
+            output_path: "/work/clip-1/Example",
+            boundaries,
+            at: 7,
+        }
+    }
+
+    #[test]
+    fn holding_a_draft_again_replaces_its_holds() {
+        let mut database = database_with_change();
+        let id = database.insert_draft(&draft()).unwrap();
+
+        database.hold_draft(id, 1, [248, 140], 10, 30).unwrap();
+        database.hold_draft(id, 1, [248, 140], 10, 25).unwrap();
+
+        assert_eq!(hold_count(&database, id), 2);
+    }
+
+    #[test]
+    fn finishing_an_export_turns_the_draft_into_the_clip() {
+        let mut database = database_with_change();
+        let id = database.insert_draft(&draft()).unwrap();
+        database.hold_draft(id, 1, [248, 140], 10, 30).unwrap();
+        let boundaries = [
+            NewBoundary {
+                edge: "start",
+                time: 50.0,
+                offered: Some("{}".to_string()),
+            },
+            NewBoundary {
+                edge: "end",
+                time: 100.0,
+                offered: None,
+            },
+        ];
+
+        let done = database
+            .finish_export(id, &finished(&clip("Example"), &boundaries))
+            .unwrap();
+
+        let found = database.clip(id).unwrap().unwrap();
+        assert!(done);
+        assert_eq!(found.clip, clip("Example"));
+        assert_eq!(found.output_path.as_deref(), Some("/work/clip-1/Example"));
+        let held: (i64, i64) = database
+            .connection()
+            .query_row(
+                "SELECT MIN(sq_first), MAX(sq_last) FROM retention_holds WHERE clip_id = ?1",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(held, (10, 20));
+        let stored = database.clip_boundaries(id).unwrap();
+        assert_eq!(
+            stored
+                .iter()
+                .map(|row| row.boundary.clone())
+                .collect::<Vec<_>>(),
+            boundaries
+        );
+        assert_eq!(stored[0].confirmed_at, 7);
+    }
+
+    #[test]
+    fn an_exported_clip_is_not_finished_twice() {
+        let mut database = database_with_change();
+        let id = database.insert_draft(&draft()).unwrap();
+        database
+            .finish_export(id, &finished(&clip("Example"), &[]))
+            .unwrap();
+
+        let again = database
+            .finish_export(id, &finished(&clip("Other"), &[]))
+            .unwrap();
+
+        assert!(!again);
+        assert_eq!(database.clip(id).unwrap().unwrap().clip.name, "Example");
+    }
+
+    #[test]
+    fn a_taken_name_leaves_the_draft_as_it_was() {
+        let mut database = database_with_change();
+        database.insert_clip(&clip("Example")).unwrap();
+        let id = database.insert_draft(&draft()).unwrap();
+        let boundary = [NewBoundary {
+            edge: "start",
+            time: 50.0,
+            offered: None,
+        }];
+
+        assert!(
+            database
+                .finish_export(id, &finished(&clip("Example"), &boundary))
+                .is_err()
+        );
+
+        let found = database.clip_status(id).unwrap().unwrap();
+        assert_eq!(found.state, ClipState::Draft);
+        assert!(database.clip_boundaries(id).unwrap().is_empty());
     }
 
     #[test]

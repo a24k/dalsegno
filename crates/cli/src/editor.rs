@@ -10,8 +10,8 @@ const SECONDS_PER_MINUTE: u64 = 60;
 const SECONDS_PER_HOUR: u64 = 3_600;
 /// How often the job is asked after.
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
-/// How long the job is waited for.
-const POLL_LIMIT: Duration = Duration::from_secs(30 * 60);
+/// How long the candidates job is waited for.
+const CANDIDATES_LIMIT: Duration = Duration::from_secs(30 * 60);
 
 /// Where a job stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -159,9 +159,13 @@ fn waiting_job(data: &Value) -> Option<i64> {
     data["job"]["id"].as_i64()
 }
 
-/// Waits for a job to leave the queue and finish.
-async fn wait_for_job(client: &ApiClient, job: i64) -> anyhow::Result<()> {
-    let polls = POLL_LIMIT.as_secs() / POLL_INTERVAL.as_secs();
+/// Waits for a job to leave the queue and finish, for at most `limit`.
+pub(crate) async fn wait_for_job(
+    client: &ApiClient,
+    job: i64,
+    limit: Duration,
+) -> anyhow::Result<()> {
+    let polls = limit.as_secs() / POLL_INTERVAL.as_secs();
     for _ in 0..polls {
         match job_progress(&client.get(&format!("/jobs/{job}")).await?) {
             JobProgress::Succeeded => return Ok(()),
@@ -171,7 +175,7 @@ async fn wait_for_job(client: &ApiClient, job: i64) -> anyhow::Result<()> {
     }
     bail!(
         "the job did not finish within {} minutes",
-        POLL_LIMIT.as_secs() / SECONDS_PER_MINUTE
+        limit.as_secs() / SECONDS_PER_MINUTE
     )
 }
 
@@ -180,7 +184,7 @@ pub(crate) async fn refine(client: &ApiClient, clip: i64, json: bool) -> anyhow:
     let path = format!("/clips/{clip}/candidates");
     let mut data = client.get(&path).await?;
     if let Some(job) = waiting_job(&data) {
-        wait_for_job(client, job).await?;
+        wait_for_job(client, job, CANDIDATES_LIMIT).await?;
         data = client.get(&path).await?;
         if waiting_job(&data).is_some() {
             bail!("the candidates are still not ready; ask again in a moment");

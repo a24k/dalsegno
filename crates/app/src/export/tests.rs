@@ -1,16 +1,17 @@
-//! A cut and a publish through real ffmpeg. Everything is generated, so no fixtures are needed,
+//! An export and a publish through real ffmpeg. Everything is generated, so no fixtures are needed,
 //! and the tests return early where ffmpeg is not installed. Nothing here can reach the origin,
 //! as fragments are stored up front and the step that fetches them is left out.
 
-use super::candidates::candidates_with;
-use super::cut::cut_with;
+use super::candidates::{Using, candidates_with};
+use super::draft::export_with;
 use super::*;
 use dalsegno_core::container::read_timing;
 use dalsegno_core::export::{Evidence, Interval, parse_black, refine_period};
 use dalsegno_store::clips::PlexStatus;
-use dalsegno_store::fragments::FragmentRow;
+use dalsegno_store::fragments::{FragmentRow, HeadSample};
 use dalsegno_store::streams::NewStream;
 use dalsegno_test_support::require_fixtures;
+use rusqlite::params;
 use serde_json::json;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -34,9 +35,84 @@ struct Setup {
     tools: Ffmpeg,
 }
 
-async fn cut_stored(setup: &Setup, request: &CutRequest) -> Result<CutReport, AcquireError> {
-    let ensure = async |_: &StreamRow, _, _, _| Ok(());
-    cut_with(&setup.library, &setup.tools, request, ensure).await
+/// Exports a clip from what is stored, asking the origin for nothing.
+async fn export_stored(
+    setup: &Setup,
+    clip: i64,
+    request: &ExportRequest,
+    destination: Option<&Destination>,
+) -> Result<ExportReport, AcquireError> {
+    let ensure = Using(async |_: &StreamRow, _, _, _| Ok(()));
+    let progress = |_: f64| {};
+    export_with(
+        &setup.library,
+        &setup.tools,
+        clip,
+        request,
+        destination,
+        &ensure,
+        &progress,
+    )
+    .await
+}
+
+/// Builds a clip in the work area, then returns what was built.
+async fn build(setup: &Setup, clip: i64) -> CutReport {
+    let report = export_stored(setup, clip, &built(), None).await.unwrap();
+    report.built.unwrap()
+}
+
+/// Asks for a build that stops in the work area, with its poster a second in.
+fn built() -> ExportRequest {
+    ExportRequest {
+        poster_seconds: Some(1.0),
+        publish: false,
+        ..ExportRequest::default()
+    }
+}
+
+/// Records a draft, and a head sample that dates `time` at `NAMED_AT`.
+fn draft_at(setup: &Setup, kind: &str, start: f64, end: f64, version: Option<i64>) -> i64 {
+    let database = lock(&setup.library.database).unwrap();
+    database
+        .put_head_sample(&HeadSample {
+            stream_id: 1,
+            observed_at: NAMED_AT * 1000,
+            head_sq: START_SQ,
+            head_time: start,
+        })
+        .unwrap();
+    database
+        .connection()
+        .execute(
+            "INSERT INTO clips (state, kind, stream_id, version_id, start_time, end_time)
+             VALUES ('draft', ?1, 1, ?2, ?3, ?4)",
+            params![kind, version, start, end],
+        )
+        .unwrap();
+    database.connection().last_insert_rowid()
+}
+
+/// A draft of an addition of six seconds over the stored fragment.
+fn draft(setup: &Setup) -> i64 {
+    draft_at(setup, "addition", STREAM_TIME, STREAM_TIME + 6.0, None)
+}
+
+fn destination(setup: &Setup, plex: Option<&MockServer>) -> Destination {
+    let library_root = setup.root.path().join("library");
+    fs::create_dir_all(&library_root).unwrap();
+    Destination {
+        library_root,
+        ownership: Ownership {
+            mode: 0o640,
+            owner: None,
+        },
+        plex: plex.map(|server| PlexTarget {
+            url: server.uri(),
+            token: Redacted::new("token".to_string()),
+            section: 3,
+        }),
+    }
 }
 
 fn generate(ffmpeg: &Path, args: &[&str], output: &Path) -> Vec<u8> {
@@ -126,20 +202,6 @@ fn setup() -> Option<Setup> {
     })
 }
 
-fn request() -> CutRequest {
-    CutRequest {
-        stream: STREAM.to_string(),
-        kind: ExportKind::Addition,
-        start_sq: START_SQ,
-        duration: 6.0,
-        named_at: NAMED_AT,
-        air_time: None,
-        override_air_time: false,
-        tags: TagEdits::default(),
-        poster_seconds: Some(1.0),
-    }
-}
-
 async fn plex(found: bool) -> MockServer {
     let server = MockServer::start().await;
     let files = if found {
@@ -163,31 +225,13 @@ async fn plex(found: bool) -> MockServer {
     server
 }
 
-fn publishing(setup: &Setup, clip: i64, plex: Option<&MockServer>) -> PublishRequest {
-    let library_root = setup.root.path().join("library");
-    fs::create_dir_all(&library_root).unwrap();
-    PublishRequest {
-        clip,
-        library_root,
-        ownership: Ownership {
-            mode: 0o640,
-            owner: None,
-        },
-        plex: plex.map(|server| PlexTarget {
-            url: server.uri(),
-            token: Redacted::new("token".to_string()),
-            section: 3,
-        }),
-    }
-}
-
 #[tokio::test]
-async fn a_cut_leaves_a_complete_folder() {
+async fn an_export_leaves_a_complete_folder() {
     let Some(setup) = setup() else {
         return;
     };
 
-    let report = cut_stored(&setup, &request()).await.unwrap();
+    let report = build(&setup, draft(&setup)).await;
 
     assert_eq!(report.name, NAME);
     assert!((report.duration - 6.0).abs() < 0.11);
@@ -204,15 +248,17 @@ async fn a_cut_leaves_a_complete_folder() {
 }
 
 #[tokio::test]
-async fn a_cut_records_how_to_make_it_again() {
+async fn an_export_turns_the_draft_into_the_clip_with_how_to_make_it_again() {
     let Some(setup) = setup() else {
         return;
     };
+    let id = draft(&setup);
 
-    let report = cut_stored(&setup, &request()).await.unwrap();
+    let report = build(&setup, id).await;
 
     let database = lock(&setup.library.database).unwrap();
-    let clip = database.clip(report.clip_id).unwrap().unwrap();
+    let clip = database.clip(id).unwrap().unwrap();
+    assert_eq!(report.clip_id, id);
     assert_eq!(
         (clip.clip.sq_first, clip.clip.sq_last),
         (START_SQ, START_SQ)
@@ -220,52 +266,138 @@ async fn a_cut_records_how_to_make_it_again() {
     assert_eq!(clip.clip.duration, 6.0);
     assert!(clip.clip.metadata.contains("Only the part added"));
     assert!(clip.clip.metadata.contains(&NAMED_AT.to_string()));
+    assert_eq!(
+        clip.output_path.as_deref(),
+        Some(report.folder.to_string_lossy().as_ref())
+    );
 }
 
 #[tokio::test]
-async fn cutting_again_reuses_the_clip() {
+async fn an_export_keeps_both_boundaries_as_known_answers() {
     let Some(setup) = setup() else {
         return;
     };
-    let first = cut_stored(&setup, &request()).await.unwrap();
-    let second = cut_stored(&setup, &request()).await.unwrap();
+    let id = draft(&setup);
 
-    assert_eq!(first.clip_id, second.clip_id);
+    build(&setup, id).await;
+
+    let boundaries = lock(&setup.library.database)
+        .unwrap()
+        .clip_boundaries(id)
+        .unwrap();
+    let edges: Vec<_> = boundaries
+        .iter()
+        .map(|row| (row.boundary.edge, row.boundary.time))
+        .collect();
+    assert_eq!(edges, [("start", STREAM_TIME), ("end", STREAM_TIME + 6.0)]);
 }
 
 #[tokio::test]
-async fn a_name_is_not_reused_for_other_boundaries() {
+async fn a_built_clip_is_not_built_again() {
     let Some(setup) = setup() else {
         return;
     };
-    cut_stored(&setup, &request()).await.unwrap();
-    let other = CutRequest {
-        duration: 5.0,
-        ..request()
-    };
+    let id = draft(&setup);
+    build(&setup, id).await;
 
-    let result = cut_stored(&setup, &other).await;
+    let again = export_stored(&setup, id, &built(), None).await;
+
+    assert!(matches!(again, Err(AcquireError::InvalidRequest(_))));
+}
+
+#[tokio::test]
+async fn a_name_is_not_used_twice() {
+    let Some(setup) = setup() else {
+        return;
+    };
+    build(&setup, draft(&setup)).await;
+    let other = draft_at(&setup, "addition", STREAM_TIME, STREAM_TIME + 5.0, None);
+
+    let result = export_stored(&setup, other, &built(), None).await;
 
     assert!(matches!(result, Err(AcquireError::NameTaken(_))));
 }
 
 #[tokio::test]
-async fn a_cycle_without_an_air_time_is_blocked() {
+async fn a_given_name_is_used() {
     let Some(setup) = setup() else {
         return;
     };
-    let cycle = CutRequest {
-        kind: ExportKind::Cycle,
-        ..request()
+    let request = ExportRequest {
+        name: Some("Mine (2026)".to_string()),
+        ..built()
     };
 
-    let result = cut_stored(&setup, &cycle).await;
+    let report = export_stored(&setup, draft(&setup), &request, None)
+        .await
+        .unwrap();
 
-    assert!(matches!(result, Err(AcquireError::InvalidRequest(_))));
+    assert_eq!(report.built.unwrap().name, "Mine (2026)");
 }
 
 #[tokio::test]
-async fn a_stream_with_no_program_is_given_one_to_be_cut() {
+async fn a_cycle_outside_its_air_time_is_blocked_until_overridden() {
+    let Some(setup) = setup() else {
+        return;
+    };
+    let version = {
+        let database = lock(&setup.library.database).unwrap();
+        database
+            .connection()
+            .execute(
+                "INSERT INTO versions (program_id, stream_id, period_audio, anchor_time,
+                                       anchor_at, first_seen_at, on_air_from_time)
+                 VALUES (1, 1, 6.0, ?1, 0, 0, ?1)",
+                params![STREAM_TIME + 1.0],
+            )
+            .unwrap();
+        database.connection().last_insert_rowid()
+    };
+    let id = draft_at(
+        &setup,
+        "cycle",
+        STREAM_TIME,
+        STREAM_TIME + 6.0,
+        Some(version),
+    );
+
+    let blocked = export_stored(&setup, id, &built(), None).await;
+    let forced = ExportRequest {
+        override_air_time: true,
+        ..built()
+    };
+    let report = export_stored(&setup, id, &forced, None).await.unwrap();
+
+    assert!(matches!(blocked, Err(AcquireError::InvalidRequest(_))));
+    let name = report.built.unwrap().name;
+    assert!(
+        !name.contains('-'),
+        "a first cycle is named by its date: {name}"
+    );
+}
+
+#[tokio::test]
+async fn the_proposal_shows_the_name_tags_and_poster() {
+    let Some(setup) = setup() else {
+        return;
+    };
+    let id = draft(&setup);
+
+    let proposal = export_proposal(&setup.library, id, &ExportRequest::default()).unwrap();
+
+    assert_eq!(proposal.kind, "addition");
+    assert_eq!(proposal.name, NAME);
+    assert_eq!(proposal.artist, "The Channel");
+    assert_eq!(proposal.date, "2026-01-01");
+    assert_eq!(proposal.poster_seconds, Some(3.0));
+    assert_eq!((proposal.start, proposal.duration), (STREAM_TIME, 6.0));
+    assert_eq!(proposal.named_at, NAMED_AT);
+    assert_eq!(proposal.air, None);
+    assert!(!proposal.name_taken);
+}
+
+#[tokio::test]
+async fn a_stream_with_no_program_is_given_one_to_be_exported() {
     let Some(setup) = setup() else {
         return;
     };
@@ -275,25 +407,34 @@ async fn a_stream_with_no_program_is_given_one_to_be_cut() {
         .execute("UPDATE streams SET program_id = NULL", [])
         .unwrap();
 
-    let report = cut_stored(&setup, &request()).await.unwrap();
+    let report = build(&setup, draft(&setup)).await;
 
     assert!(report.name.starts_with("Example TV "), "{}", report.name);
 }
 
 #[tokio::test]
-async fn a_cut_near_the_end_needs_only_its_own_fragments() {
+async fn an_export_near_the_end_needs_only_its_own_fragments() {
     let Some(setup) = setup() else {
         return;
     };
     let asked = std::sync::Mutex::new(Vec::new());
-    let ensure = async |_: &StreamRow, _, first, last| {
+    let ensure = Using(async |_: &StreamRow, _, first, last| {
         asked.lock().unwrap().push((first, last));
         Ok(())
-    };
+    });
+    let id = draft(&setup);
 
-    cut_with(&setup.library, &setup.tools, &request(), ensure)
-        .await
-        .unwrap();
+    export_with(
+        &setup.library,
+        &setup.tools,
+        id,
+        &built(),
+        None,
+        &ensure,
+        &|_| {},
+    )
+    .await
+    .unwrap();
 
     let largest = asked.lock().unwrap().iter().map(|r| r.1).max().unwrap();
     assert_eq!(largest, START_SQ, "6 s fits in one 8-second fragment");
@@ -321,19 +462,20 @@ async fn a_folder_that_leaves_the_library_is_not_recorded() {
 }
 
 #[tokio::test]
-async fn a_clip_is_held_on_both_tracks() {
+async fn an_exported_clip_is_held_on_both_tracks() {
     let Some(setup) = setup() else {
         return;
     };
+    let id = draft(&setup);
 
-    let report = cut_stored(&setup, &request()).await.unwrap();
+    build(&setup, id).await;
 
     let database = lock(&setup.library.database).unwrap();
     let holds: i64 = database
         .connection()
         .query_row(
             "SELECT COUNT(*) FROM retention_holds WHERE clip_id = ?1",
-            [report.clip_id],
+            [id],
             |row| row.get(0),
         )
         .unwrap();
@@ -341,29 +483,32 @@ async fn a_clip_is_held_on_both_tracks() {
 }
 
 #[tokio::test]
-async fn publishing_moves_the_folder_and_plex_confirms_it() {
+async fn an_export_moves_the_folder_and_plex_confirms_it() {
     let Some(setup) = setup() else {
         return;
     };
-    let report = cut_stored(&setup, &request()).await.unwrap();
+    let id = draft(&setup);
     let server = plex(true).await;
+    let request = ExportRequest {
+        publish: true,
+        ..built()
+    };
 
-    let published = setup
-        .library
-        .publish_with(
-            &publishing(&setup, report.clip_id, Some(&server)),
-            std::time::Duration::ZERO,
-            1,
-        )
-        .await
-        .unwrap();
+    let report = export_stored(
+        &setup,
+        id,
+        &request,
+        Some(&destination(&setup, Some(&server))),
+    )
+    .await
+    .unwrap();
 
+    let published = report.published.unwrap();
     assert_eq!(published.plex.as_deref(), Some("confirmed"));
-    assert!(!published.already_there);
     assert!(published.target.join(format!("{NAME}.mp4")).exists());
-    assert!(!report.folder.exists());
+    assert!(!report.built.unwrap().folder.exists());
     let database = lock(&setup.library.database).unwrap();
-    let clip = database.clip(report.clip_id).unwrap().unwrap();
+    let clip = database.clip(id).unwrap().unwrap();
     assert_eq!(clip.plex_status, PlexStatus::Confirmed);
     assert_eq!(
         clip.output_path.as_deref(),
@@ -372,12 +517,105 @@ async fn publishing_moves_the_folder_and_plex_confirms_it() {
 }
 
 #[tokio::test]
+async fn a_built_clip_is_published_by_exporting_it_again() {
+    let Some(setup) = setup() else {
+        return;
+    };
+    let id = draft(&setup);
+    let folder = build(&setup, id).await.folder;
+    assert!(is_built_only(&setup.library, id).unwrap());
+    let request = ExportRequest {
+        publish: true,
+        ..built()
+    };
+
+    let report = export_stored(&setup, id, &request, Some(&destination(&setup, None)))
+        .await
+        .unwrap();
+
+    assert_eq!(report.built, None);
+    let published = report.published.unwrap();
+    assert!(published.target.join(format!("{NAME}.mp4")).exists());
+    assert!(!folder.exists());
+    assert!(!is_built_only(&setup.library, id).unwrap());
+    let again = export_stored(&setup, id, &request, Some(&destination(&setup, None))).await;
+    assert!(matches!(again, Err(AcquireError::InvalidRequest(_))));
+}
+
+#[tokio::test]
+async fn publishing_without_a_library_is_refused_before_anything_is_built() {
+    let Some(setup) = setup() else {
+        return;
+    };
+    let id = draft(&setup);
+    let request = ExportRequest {
+        publish: true,
+        ..built()
+    };
+
+    let result = export_stored(&setup, id, &request, None).await;
+
+    assert!(matches!(result, Err(AcquireError::InvalidRequest(_))));
+    let state = lock(&setup.library.database)
+        .unwrap()
+        .clip_status(id)
+        .unwrap()
+        .unwrap()
+        .state;
+    assert_eq!(state, dalsegno_store::clips::ClipState::Draft);
+}
+
+#[tokio::test]
+async fn a_poster_outside_the_cut_is_refused_before_anything_is_built() {
+    let Some(setup) = setup() else {
+        return;
+    };
+    let request = ExportRequest {
+        poster_seconds: Some(6.0),
+        ..built()
+    };
+
+    let result = export_stored(&setup, draft(&setup), &request, None).await;
+
+    assert!(matches!(result, Err(AcquireError::InvalidRequest(_))));
+}
+
+#[tokio::test]
+async fn a_poster_frame_is_read_from_stored_video() {
+    let Some(setup) = setup() else {
+        return;
+    };
+    let id = draft(&setup);
+
+    let poster = setup
+        .library
+        .poster_frame(&setup.tools, id, 1.0)
+        .await
+        .unwrap();
+    let outside = setup.library.poster_frame(&setup.tools, id, 7.0).await;
+
+    assert_eq!(&poster[..2], [0xFF, 0xD8], "a JPEG");
+    assert!(matches!(outside, Err(AcquireError::InvalidRequest(_))));
+}
+
+fn publishing(setup: &Setup, clip: i64, plex: Option<&MockServer>) -> PublishRequest {
+    let destination = destination(setup, plex);
+    PublishRequest {
+        clip,
+        library_root: destination.library_root,
+        ownership: destination.ownership,
+        plex: destination.plex,
+    }
+}
+
+#[tokio::test]
 async fn publishing_twice_is_safe() {
     let Some(setup) = setup() else {
         return;
     };
-    let report = cut_stored(&setup, &request()).await.unwrap();
-    let job = publishing(&setup, report.clip_id, None);
+    let id = draft(&setup);
+    build(&setup, id).await;
+    let job = publishing(&setup, id, None);
 
     setup.library.publish(&job).await.unwrap();
     let again = setup.library.publish(&job).await.unwrap();
@@ -390,13 +628,14 @@ async fn plex_not_listing_the_file_is_reported_as_failed() {
     let Some(setup) = setup() else {
         return;
     };
-    let report = cut_stored(&setup, &request()).await.unwrap();
+    let id = draft(&setup);
+    build(&setup, id).await;
     let server = plex(false).await;
 
     let published = setup
         .library
         .publish_with(
-            &publishing(&setup, report.clip_id, Some(&server)),
+            &publishing(&setup, id, Some(&server)),
             std::time::Duration::ZERO,
             2,
         )
@@ -405,7 +644,7 @@ async fn plex_not_listing_the_file_is_reported_as_failed() {
 
     assert_eq!(published.plex.as_deref(), Some("failed"));
     let database = lock(&setup.library.database).unwrap();
-    let clip = database.clip(report.clip_id).unwrap().unwrap();
+    let clip = database.clip(id).unwrap().unwrap();
     assert_eq!(clip.plex_status, PlexStatus::Failed);
 }
 
@@ -490,13 +729,14 @@ async fn a_cut_from_real_fragments_equals_the_cut_made_by_hand() {
             HAND_CUT_LAST_SQ,
         );
     }
-    let cut = CutRequest {
-        start_sq: HAND_CUT_START_SQ,
-        duration: HAND_CUT_SECONDS,
-        ..request()
-    };
+    let start = lock(&setup.library.database)
+        .unwrap()
+        .fragments_in_range(1, AUDIO_ITAG, HAND_CUT_START_SQ, HAND_CUT_START_SQ)
+        .unwrap()[0]
+        .stream_time;
+    let id = draft_at(&setup, "addition", start, start + HAND_CUT_SECONDS, None);
 
-    let report = cut_stored(&setup, &cut).await.unwrap();
+    let report = build(&setup, id).await;
 
     let ours = report.folder.join(format!("{NAME}.mp4"));
     let theirs = find_hand_cut(&fixtures);

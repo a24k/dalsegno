@@ -2,20 +2,19 @@
 //! encoded (G4).
 
 use super::MAX_CLIP_SECONDS;
-use crate::acquisition::{Acquisition, Library};
+use crate::acquisition::Library;
 use crate::error::AcquireError;
 use crate::fetch::lock;
-use crate::lifecycle::ensure_program;
 use dalsegno_core::export::{
-    CutError, ExportKind, ExportName, FragmentRange, NameParts, Piece, check_air_time, plan_cut,
+    ExportKind, ExportName, FragmentRange, NameParts, Piece, check_air_time, given_name, plan_cut,
     render_name, sanitise_info,
 };
 use dalsegno_io::ffmpeg::{Assembly, Ffmpeg, MediaFacts, Tags};
-use dalsegno_store::clips::{ClipKind, ClipRow, NewClip};
+use dalsegno_store::clips::ClipRow;
 use dalsegno_store::fragments::FragmentRow;
 use dalsegno_store::programs::ProgramRow;
 use dalsegno_store::streams::StreamRow;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -25,7 +24,7 @@ use tokio::task::spawn_blocking;
 const DEFAULT_POSTER_SECONDS: f64 = 90.0;
 /// Fragments past the expected end, as fragments are not all one length. They are fetched only
 /// when the cut needs them, as they may not exist yet.
-const SPARE_FRAGMENTS: u64 = 2;
+pub(crate) const SPARE_FRAGMENTS: u64 = 2;
 /// Thumbnails come from here. Anything else in a stored URL is not followed.
 const THUMBNAIL_HOST_SUFFIX: &str = ".ytimg.com";
 
@@ -39,7 +38,7 @@ pub struct AirTime {
 }
 
 /// Tags that replace the proposed ones (FR-E8).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TagEdits {
     /// `artist`.
     pub artist: Option<String>,
@@ -49,15 +48,11 @@ pub struct TagEdits {
     pub description: Option<String>,
 }
 
-/// One cut.
+/// One cut, worked out from a draft clip.
 #[derive(Debug, Clone, PartialEq)]
-pub struct CutRequest {
-    /// Video ID or URL.
-    pub stream: String,
+pub(crate) struct CutRequest {
     /// What it holds.
     pub kind: ExportKind,
-    /// The fragment whose start is the chosen keyframe.
-    pub start_sq: u64,
     /// Length, in seconds. The end can be any frame.
     pub duration: f64,
     /// The moment the name refers to, in Unix seconds.
@@ -70,6 +65,8 @@ pub struct CutRequest {
     pub tags: TagEdits,
     /// Where a poster frame sits in an addition, in seconds from its start.
     pub poster_seconds: Option<f64>,
+    /// A name a person gave instead of the rendered one.
+    pub name: Option<String>,
 }
 
 /// What a cut produced.
@@ -135,7 +132,7 @@ fn proposed_tags(
     }
 }
 
-fn check_air(request: &CutRequest, start: f64, end: f64) -> Result<(), AcquireError> {
+pub(crate) fn check_air(request: &CutRequest, start: f64, end: f64) -> Result<(), AcquireError> {
     if request.kind == ExportKind::Addition || request.override_air_time {
         return Ok(());
     }
@@ -145,7 +142,7 @@ fn check_air(request: &CutRequest, start: f64, end: f64) -> Result<(), AcquireEr
     Ok(check_air_time(start, end, air.from, air.until)?)
 }
 
-fn expected_fragments(request: &CutRequest, row: &StreamRow) -> u64 {
+pub(crate) fn expected_fragments(request: &CutRequest, row: &StreamRow) -> u64 {
     ((request.duration / row.stream.fragment_len).ceil() as u64).saturating_sub(1)
 }
 
@@ -161,12 +158,21 @@ fn is_thumbnail(url: &str) -> bool {
     })
 }
 
-/// Keeps a poster inside a short addition.
-fn poster_seconds(request: &CutRequest) -> f64 {
+/// Whether a poster time lies inside a cut of `duration` seconds.
+pub(crate) fn is_inside_cut(seconds: f64, duration: f64) -> bool {
+    seconds.is_finite() && seconds >= 0.0 && seconds < duration
+}
+
+/// The poster's place: the one chosen, as chosen, or else the default kept inside a short
+/// addition and rounded to a tenth of a second.
+pub(crate) fn poster_seconds(request: &CutRequest) -> f64 {
     request
         .poster_seconds
-        .unwrap_or(DEFAULT_POSTER_SECONDS)
-        .min(request.duration / 2.0)
+        .filter(|seconds| is_inside_cut(*seconds, request.duration))
+        .unwrap_or_else(|| {
+            let middle = (request.duration / 2.0 * 10.0).floor() / 10.0;
+            DEFAULT_POSTER_SECONDS.min(middle)
+        })
 }
 
 /// Fails unless the mp4 is the cut that was asked for: length within one frame, both streams
@@ -222,58 +228,12 @@ pub(crate) struct Assembler<'a> {
 }
 
 impl Assembler<'_> {
-    /// Finds the clip of an earlier attempt, or records this one with its holds.
-    fn open_clip(
-        &self,
-        request: &CutRequest,
-        name: &ExportName,
-        tags: &Tags,
-        video_itag: u32,
-    ) -> Result<ClipRow, AcquireError> {
-        let row = self.row;
-        let sq_last = request
-            .start_sq
-            .checked_add(expected_fragments(request, row).saturating_add(SPARE_FRAGMENTS))
-            .ok_or(AcquireError::InvalidRequest("the start is out of range"))?;
-        let mut database = lock(&self.library.database)?;
-        if let Some(found) = database.clip_by_name(&name.name)? {
-            let is_same = found.clip.stream_id == row.id
-                && found.clip.sq_first == request.start_sq
-                && found.clip.duration == request.duration;
-            return if is_same {
-                Ok(found)
-            } else {
-                Err(AcquireError::NameTaken(name.name.clone()))
-            };
-        }
-        let clip = NewClip {
-            name: name.name.clone(),
-            kind: match request.kind {
-                ExportKind::Addition => ClipKind::Addition,
-                ExportKind::FirstCycle | ExportKind::Cycle => ClipKind::Cycle,
-            },
-            stream_id: row.id,
-            video_itag,
-            audio_itag: row.stream.audio_itag,
-            sq_first: request.start_sq,
-            sq_last,
-            duration: request.duration,
-            metadata: json!({
-                "title": tags.title,
-                "artist": tags.artist,
-                "date": tags.date,
-                "description": tags.description,
-                "named_at": request.named_at,
-            })
-            .to_string(),
-            poster_time: (request.kind == ExportKind::Addition).then(|| poster_seconds(request)),
-        };
-        let id = database.insert_held_clip(&clip)?;
-        database.clip(id)?.ok_or(AcquireError::NoClip(id))
-    }
-
     /// Plans the cut from stored fragments, which must be there.
-    fn plan(&self, clip: &ClipRow, request: &CutRequest) -> Result<FragmentRange, AcquireError> {
+    pub(crate) fn plan(
+        &self,
+        clip: &ClipRow,
+        request: &CutRequest,
+    ) -> Result<FragmentRange, AcquireError> {
         let (first, last) = (clip.clip.sq_first, clip.clip.sq_last);
         let id = self.row.id;
         let (video, audio) = {
@@ -375,8 +335,8 @@ impl Assembler<'_> {
     }
 }
 
-/// Renders the name and proposes tags.
-fn prepare(
+/// Renders the name, or checks the one given, and proposes tags.
+pub(crate) fn prepare(
     request: &CutRequest,
     program: &ProgramRow,
     row: &StreamRow,
@@ -386,80 +346,18 @@ fn prepare(
             "a cut's length is out of range",
         ));
     }
-    let name = render_name(&NameParts {
-        template: &program.program.name_template,
-        name: &program.program.short_name,
-        suffix: &program.program.addition_suffix,
-        kind: request.kind,
-        at: request.named_at,
-    })?;
+    let name = match request.name.as_deref() {
+        Some(given) => given_name(given)?,
+        None => render_name(&NameParts {
+            template: &program.program.name_template,
+            name: &program.program.short_name,
+            suffix: &program.program.addition_suffix,
+            kind: request.kind,
+            at: request.named_at,
+        })?,
+    };
     let tags = proposed_tags(&name, request, program, row);
     Ok((name, tags))
-}
-
-/// Holds a cut's fragments, has `ensure` bring them in, and writes its finished folder.
-pub(crate) async fn cut_with<F>(
-    library: &Library,
-    tools: &Ffmpeg,
-    request: &CutRequest,
-    ensure: F,
-) -> Result<CutReport, AcquireError>
-where
-    F: AsyncFn(&StreamRow, u32, u64, u64) -> Result<(), AcquireError>,
-{
-    let row = library.registered(&request.stream)?;
-    let video_itag = row
-        .stream
-        .video_itag
-        .ok_or_else(|| AcquireError::NoVideo(row.stream.video_id.clone()))?;
-    let program = ensure_program(&*lock(&library.database)?, &row)?;
-    let (name, tags) = prepare(request, &program, &row)?;
-    let assembler = Assembler {
-        library,
-        tools,
-        row: &row,
-    };
-    let clip = assembler.open_clip(request, &name, &tags, video_itag)?;
-    let tracks = [clip.clip.video_itag, clip.clip.audio_itag];
-    let needed = request
-        .start_sq
-        .saturating_add(expected_fragments(request, &row));
-    for itag in tracks {
-        ensure(&row, itag, request.start_sq, needed).await?;
-    }
-    let range = match assembler.plan(&clip, request) {
-        Err(AcquireError::Cut(CutError::ShortOfFragments { .. })) => {
-            for itag in tracks {
-                ensure(&row, itag, needed + 1, needed + SPARE_FRAGMENTS).await?;
-            }
-            assembler.plan(&clip, request)?
-        }
-        planned => planned?,
-    };
-    lock(&library.database)?.set_clip_last_sq(clip.id, range.sq_last)?;
-    let report = assembler.build(&clip, range, tags).await?;
-    lock(&library.database)?.set_clip_output(clip.id, &report.folder.to_string_lossy())?;
-    Ok(report)
-}
-
-impl Acquisition {
-    /// Holds and fetches a cut's fragments, then writes its finished folder in the work area.
-    pub async fn cut(
-        &self,
-        library: &Library,
-        tools: &Ffmpeg,
-        request: &CutRequest,
-    ) -> Result<CutReport, AcquireError> {
-        cut_with(
-            library,
-            tools,
-            request,
-            async |row: &StreamRow, itag, first, last| {
-                self.ensure_range(library, row, itag, first, last).await
-            },
-        )
-        .await
-    }
 }
 
 #[cfg(test)]
@@ -470,15 +368,14 @@ mod tests {
 
     fn request(kind: ExportKind) -> CutRequest {
         CutRequest {
-            stream: "AAAAAAAAAAA".to_string(),
             kind,
-            start_sq: 100,
             duration: 3_414.0,
             named_at: 1_793_372_160,
             air_time: None,
             override_air_time: false,
             tags: TagEdits::default(),
             poster_seconds: None,
+            name: None,
         }
     }
 
@@ -569,6 +466,21 @@ mod tests {
     }
 
     #[test]
+    fn a_given_name_replaces_the_rendered_one() {
+        let named = CutRequest {
+            name: Some("My cut (2026)".to_string()),
+            ..request(ExportKind::Addition)
+        };
+
+        let (name, tags) = prepare(&named, &program(), &stream()).unwrap();
+
+        assert_eq!(
+            (name.name.as_str(), tags.title.as_str()),
+            ("My cut (2026)", "My cut")
+        );
+    }
+
+    #[test]
     fn a_cut_with_no_length_is_refused() {
         for duration in [0.0, -1.0, f64::NAN, f64::INFINITY, 1e12] {
             let bad = CutRequest {
@@ -626,8 +538,20 @@ mod tests {
             ..request(ExportKind::Addition)
         };
 
+        let uneven = CutRequest {
+            duration: 25.008_041_999,
+            ..request(ExportKind::Addition)
+        };
+
+        let chosen = CutRequest {
+            poster_seconds: Some(70.0),
+            ..short.clone()
+        };
+
         assert_eq!(poster_seconds(&request(ExportKind::Addition)), 90.0);
         assert_eq!(poster_seconds(&short), 50.0);
+        assert_eq!(poster_seconds(&uneven), 12.5);
+        assert_eq!(poster_seconds(&chosen), 70.0, "a chosen frame is kept");
     }
 
     #[test]

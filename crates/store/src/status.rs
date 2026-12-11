@@ -237,6 +237,19 @@ impl Database {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    /// Returns one version, and whether it is the first its program had.
+    pub fn version_status(&self, id: i64) -> Result<Option<(VersionStatus, bool)>, StoreError> {
+        let sql = format!(
+            "SELECT {VERSION_COLUMNS}, NOT EXISTS (SELECT 1 FROM versions AS earlier \
+             WHERE earlier.program_id = versions.program_id AND earlier.id < versions.id) \
+             FROM versions WHERE id = ?1"
+        );
+        Ok(self
+            .connection
+            .query_row(&sql, [id], |row| Ok((read_version(row)?, row.get(9)?)))
+            .optional()?)
+    }
+
     /// Returns how many versions a program has.
     pub fn count_versions(&self, program_id: i64) -> Result<u64, StoreError> {
         let count: i64 = self.connection.query_row(
@@ -621,6 +634,28 @@ mod tests {
                 last_cycle_start: None,
             }]
         );
+    }
+
+    #[test]
+    fn a_version_is_found_with_whether_it_came_first() {
+        let (database, stream_id) = database();
+        let program_id = program(&database);
+        let other_id = program(&database);
+        let first = version(&database, program_id, stream_id, 0.0);
+        let second = version(&database, program_id, stream_id, 500.0);
+        let other = version(&database, other_id, stream_id, 0.0);
+
+        let found = |id| {
+            database
+                .version_status(id)
+                .unwrap()
+                .map(|(v, is_first)| (v.id, is_first))
+        };
+
+        assert_eq!(found(first), Some((first, true)));
+        assert_eq!(found(second), Some((second, false)));
+        assert_eq!(found(other), Some((other, true)));
+        assert_eq!(found(99), None);
     }
 
     #[test]

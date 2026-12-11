@@ -156,6 +156,23 @@ pub fn render_name(parts: &NameParts<'_>) -> Result<ExportName, NameError> {
     Ok(ExportName { name, title })
 }
 
+/// Checks a name a person gave instead of the rendered one. The title drops a trailing
+/// ` (<year>)`, as it does for a rendered name.
+pub fn given_name(name: &str) -> Result<ExportName, NameError> {
+    let name = checked(name.trim())?;
+    let title = match name.rsplit_once(" (") {
+        Some((title, year))
+            if year.len() == 5
+                && year.ends_with(')')
+                && year[..4].chars().all(|c| c.is_ascii_digit()) =>
+        {
+            title.to_string()
+        }
+        _ => name.clone(),
+    };
+    Ok(ExportName { name, title })
+}
+
 /// Checks that a template renders, by rendering it for a sample of each kind of name.
 pub fn check_template(template: &str, name: &str, suffix: &str) -> Result<(), NameError> {
     for kind in [
@@ -240,6 +257,21 @@ pub fn check_output_dir(folder: &str) -> Result<(), NameError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_given_name_is_checked_and_its_year_left_out_of_the_title() {
+        let given = given_name(" Example TV 20261201-2138 追加分 (2026) ").unwrap();
+
+        assert_eq!(given.name, "Example TV 20261201-2138 追加分 (2026)");
+        assert_eq!(given.title, "Example TV 20261201-2138 追加分");
+        assert_eq!(
+            given_name("Example (live)").unwrap().title,
+            "Example (live)"
+        );
+        assert!(given_name("../escape").is_err());
+        assert!(given_name("a/b").is_err());
+        assert!(given_name("   ").is_err());
+    }
 
     /// 2026-10-30 23:56 JST.
     const ADDITION_AT: i64 = 1_793_372_160;

@@ -26,11 +26,16 @@ pub trait JobHandler: Debug + Send + Sync + 'static {
 
 /// Stores how far a job has come. A failure only costs the display, so it is logged.
 pub(crate) fn record_progress(database: &SharedDatabase, id: i64, progress: Progress) {
+    record_fraction(database, id, progress.fraction());
+}
+
+/// Stores the share of a job that is done. A failure only costs the display, so it is logged.
+pub(crate) fn record_fraction(database: &SharedDatabase, id: i64, fraction: f64) {
     let stored = lock(database)
         .map_err(|error| error.to_string())
         .and_then(|database| {
             database
-                .set_job_progress(id, progress.fraction(), None)
+                .set_job_progress(id, fraction, None)
                 .map_err(|error| error.to_string())
         });
     if let Err(error) = stored {

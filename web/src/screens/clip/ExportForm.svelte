@@ -1,0 +1,91 @@
+<script lang="ts">
+  import { blockers, type ExportForm } from '../../lib/export'
+  import { clock, inJapan } from '../../lib/format'
+  import type { ExportProposal } from '../../lib/types'
+  import PosterFrame from './PosterFrame.svelte'
+
+  let {
+    clipId,
+    proposal,
+    form = $bindable(),
+    library,
+    plex,
+    submit,
+  }: {
+    clipId: number
+    proposal: ExportProposal
+    form: ExportForm
+    library: boolean
+    plex: boolean
+    submit: () => void
+  } = $props()
+
+  const reasons = $derived(blockers(proposal, form, library))
+  const isNameUnchanged = $derived(form.name.trim() === proposal.name)
+
+  function onsubmit(event: SubmitEvent): void {
+    event.preventDefault()
+    submit()
+  }
+</script>
+
+<form {onsubmit}>
+  <p>
+    Length {clock(proposal.duration)}. The name refers to {inJapan(proposal.named_at * 1000)}.
+  </p>
+  <div>
+    <label for="export-name">Name</label>
+    <input id="export-name" type="text" bind:value={form.name} />
+    <p class="muted">
+      {#if isNameUnchanged}
+        Title tag: {proposal.title}
+      {:else}
+        Title tag: the title follows the name, without its year.
+      {/if}
+    </p>
+  </div>
+  <div>
+    <label for="export-artist">Artist</label>
+    <input id="export-artist" type="text" bind:value={form.artist} />
+  </div>
+  <div>
+    <label for="export-date">Date</label>
+    <input id="export-date" type="text" bind:value={form.date} />
+  </div>
+  <div>
+    <label for="export-description">Description</label>
+    <textarea id="export-description" rows="3" bind:value={form.description}></textarea>
+  </div>
+  {#if proposal.kind === 'addition'}
+    <PosterFrame {clipId} bind:seconds={form.posterSeconds} max={proposal.duration} />
+  {:else}
+    <p class="muted">The poster is the thumbnail of the stream.</p>
+  {/if}
+  {#if proposal.air !== null && !proposal.air.passes}
+    <p role="alert">The cut leaves the time its version was on air.</p>
+    <label>
+      <input type="checkbox" bind:checked={form.overrideAirTime} />
+      Export anyway
+    </label>
+  {/if}
+  <div>
+    <label>
+      <input type="checkbox" bind:checked={form.publish} disabled={!library} />
+      Move it into the library when it is built
+    </label>
+    {#if !library}
+      <p class="muted">No library is set, so the clip can only be built.</p>
+    {/if}
+    {#if !plex}
+      <p class="muted">Plex is not set up, so it will not be asked.</p>
+    {/if}
+  </div>
+  {#if reasons.length > 0}
+    <ul>
+      {#each reasons as reason (reason)}
+        <li>{reason}</li>
+      {/each}
+    </ul>
+  {/if}
+  <button type="submit" disabled={reasons.length > 0}>Export</button>
+</form>

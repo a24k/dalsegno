@@ -1,14 +1,9 @@
 //! Command-line entry point.
 
-use anyhow::{anyhow, bail};
+use anyhow::bail;
 use clap::{Parser, Subcommand};
-use dalsegno_app::acquisition::{Acquisition, AcquisitionOptions, Library};
 use dalsegno_app::analysis::PeriodConfig;
 use dalsegno_app::config::Config;
-use dalsegno_app::export::{
-    AirTime, CutRequest, ExportKind, Ownership, PlexTarget, PublishRequest, Redacted, TagEdits,
-    find_tools,
-};
 use dalsegno_app::fetch::FetchLimits;
 use dalsegno_app::offline::{self, DiffRequest};
 use dalsegno_app::remote::ApiClient;
@@ -16,12 +11,13 @@ use remote::JobRequest;
 use serde::Serialize;
 use std::io::IsTerminal;
 use std::path::PathBuf;
-use text::{candidates_text, cut_text, diff_text, period_text, publish_text, scan_text};
+use text::{diff_text, period_text, scan_text};
 use tracing_subscriber::filter::LevelFilter;
 
 mod catalog;
 mod changes;
 mod editor;
+mod export;
 mod remote;
 mod text;
 
@@ -56,12 +52,6 @@ struct Cli {
         default_value_t = FetchLimits::default().concurrency
     )]
     concurrency: usize,
-    /// Cookie file for yt-dlp.
-    #[arg(long, global = true, env = "DALSEGNO_COOKIES")]
-    cookies: Option<PathBuf>,
-    /// Directory that holds the database and fragments.
-    #[arg(long, global = true, env = "DALSEGNO_DATA")]
-    data_dir: Option<PathBuf>,
     /// Address of the running service.
     #[arg(
         long,
@@ -238,44 +228,19 @@ enum Command {
         #[arg(long)]
         remove: Option<i64>,
     },
-    /// List where a cut near a stream time could start and end. A person chooses.
-    Candidates {
-        /// Video ID or URL.
-        stream: String,
-        /// Stream time of the boundary, in seconds.
-        #[arg(long)]
-        time: f64,
-    },
     /// Show where a draft clip's edges could go, and the period of a cycle.
     Refine {
         /// Clip ID.
         clip: i64,
     },
-    /// Write the finished folder of a cut in the work area.
-    Cut {
-        /// Video ID or URL.
-        stream: String,
-        /// What it holds.
-        #[arg(long, value_enum)]
-        kind: CutKind,
-        /// The fragment whose start is the chosen keyframe.
+    /// Export a clip: build its folder, then move it into the library and ask Plex. A clip
+    /// built with --no-publish is published by exporting it again.
+    Export {
+        /// Clip ID.
+        clip: i64,
+        /// Use this name instead of the one the program's template gives.
         #[arg(long)]
-        start_sq: u64,
-        /// Length, in seconds. The end can be any frame.
-        #[arg(long)]
-        duration: f64,
-        /// The moment the name refers to, in Unix seconds.
-        #[arg(long)]
-        named_at: i64,
-        /// Stream time the version went on air, which a cycle must lie after.
-        #[arg(long)]
-        air_from: Option<f64>,
-        /// Stream time the version was superseded.
-        #[arg(long)]
-        air_until: Option<f64>,
-        /// Cut a cycle outside its air time, or with no air time given.
-        #[arg(long)]
-        override_air_time: bool,
+        name: Option<String>,
         /// Replace the proposed `artist` tag.
         #[arg(long)]
         artist: Option<String>,
@@ -287,30 +252,13 @@ enum Command {
         description: Option<String>,
         /// Where the poster frame of an addition sits, in seconds from its start.
         #[arg(long)]
-        poster_seconds: Option<f64>,
-    },
-    /// Move a finished folder into the library, and ask Plex for it.
-    Publish {
-        /// Clip row ID, which `cut` reports.
-        clip: i64,
-        /// Library root.
-        #[arg(long, env = "DALSEGNO_LIBRARY")]
-        library: PathBuf,
-        /// Octal mode of the files.
-        #[arg(long, default_value = "640", value_parser = parse_mode)]
-        mode: u32,
-        /// Owner of the files, as uid:gid.
-        #[arg(long, value_parser = parse_owner)]
-        owner: Option<(u32, u32)>,
-        /// Plex base URL.
-        #[arg(long, env = "DALSEGNO_PLEX_URL")]
-        plex_url: Option<String>,
-        /// Plex token.
-        #[arg(long, env = "DALSEGNO_PLEX_TOKEN", hide_env_values = true)]
-        plex_token: Option<String>,
-        /// Plex library section.
+        poster: Option<f64>,
+        /// Export a cycle that leaves the time its version was on air.
         #[arg(long)]
-        plex_section: Option<u32>,
+        override_air_time: bool,
+        /// Build the folder in the work area and stop there.
+        #[arg(long)]
+        no_publish: bool,
     },
     /// Track the lag through an envelope file and report changes.
     Scan {
@@ -373,27 +321,6 @@ enum Command {
         #[arg(long, requires = "change")]
         version: Option<i64>,
     },
-}
-
-/// What a cut holds.
-#[derive(Debug, Clone, Copy, clap::ValueEnum)]
-enum CutKind {
-    /// The first cycle, named by the date it was acquired.
-    FirstCycle,
-    /// A later cycle, named by the moment the playlist switched.
-    Cycle,
-    /// Only what a version added.
-    Addition,
-}
-
-impl From<CutKind> for ExportKind {
-    fn from(kind: CutKind) -> Self {
-        match kind {
-            CutKind::FirstCycle => Self::FirstCycle,
-            CutKind::Cycle => Self::Cycle,
-            CutKind::Addition => Self::Addition,
-        }
-    }
 }
 
 /// Runs what goes through the service, and hands back what does not.
@@ -520,6 +447,27 @@ async fn run_remote(command: Command, url: &str, json: bool) -> anyhow::Result<O
             changes::clip(&client()?, &action, json).await?;
         }
         Command::Refine { clip } => editor::refine(&client()?, clip, json).await?,
+        Command::Export {
+            clip,
+            name,
+            artist,
+            date,
+            description,
+            poster,
+            override_air_time,
+            no_publish,
+        } => {
+            let options = export::ExportOptions {
+                name,
+                artist,
+                date,
+                description,
+                poster,
+                override_air_time,
+                no_publish,
+            };
+            export::export(&client()?, clip, &options, json).await?;
+        }
         Command::Fetch {
             stream,
             itag,
@@ -537,20 +485,6 @@ async fn run_remote(command: Command, url: &str, json: bool) -> anyhow::Result<O
         other => return Ok(Some(other)),
     }
     Ok(None)
-}
-
-fn parse_mode(text: &str) -> Result<u32, String> {
-    u32::from_str_radix(text, 8)
-        .ok()
-        .filter(|mode| *mode <= 0o777)
-        .ok_or_else(|| "expected an octal mode such as 640".to_string())
-}
-
-fn parse_owner(text: &str) -> Result<(u32, u32), String> {
-    let parsed = text
-        .split_once(':')
-        .and_then(|(user, group)| Some((user.parse().ok()?, group.parse().ok()?)));
-    parsed.ok_or_else(|| "expected uid:gid".to_string())
 }
 
 /// The service says what it does, so a stalled one can be told from a healthy one. Other
@@ -589,87 +523,8 @@ async fn main() -> anyhow::Result<()> {
         Some(command) => command,
         None => return Ok(()),
     };
-    let acquisition = Acquisition::new(AcquisitionOptions {
-        policy: cli.ip_policy,
-        cookies: cli.cookies,
-        limits,
-    })?;
-    let data_dir = cli.data_dir;
-    let library = || match &data_dir {
-        Some(path) => Ok(Library::open(path)?),
-        None => anyhow::Result::Err(anyhow!("this command needs --data-dir or DALSEGNO_DATA")),
-    };
+    // Every command is handled above; this match keeps it that way when one is added.
     match command {
-        Command::Candidates { stream, time } => {
-            let tools = find_tools()?;
-            let report = acquisition
-                .candidates(&library()?, &tools, &stream, time)
-                .await?;
-            print_report(cli.json, &report, candidates_text)
-        }
-        Command::Cut {
-            stream,
-            kind,
-            start_sq,
-            duration,
-            named_at,
-            air_from,
-            air_until,
-            override_air_time,
-            artist,
-            date,
-            description,
-            poster_seconds,
-        } => {
-            let tools = find_tools()?;
-            let request = CutRequest {
-                stream,
-                kind: kind.into(),
-                start_sq,
-                duration,
-                named_at,
-                air_time: air_from.map(|from| AirTime {
-                    from,
-                    until: air_until,
-                }),
-                override_air_time,
-                tags: TagEdits {
-                    artist,
-                    date,
-                    description,
-                },
-                poster_seconds,
-            };
-            let report = acquisition.cut(&library()?, &tools, &request).await?;
-            print_report(cli.json, &report, cut_text)
-        }
-        Command::Publish {
-            clip,
-            library: library_root,
-            mode,
-            owner,
-            plex_url,
-            plex_token,
-            plex_section,
-        } => {
-            let plex = match (plex_url, plex_token, plex_section) {
-                (Some(url), Some(token), Some(section)) => Some(PlexTarget {
-                    url,
-                    token: Redacted::new(token),
-                    section,
-                }),
-                (None, None, None) => None,
-                _ => bail!("Plex needs its URL, token and section together"),
-            };
-            let request = PublishRequest {
-                clip,
-                library_root,
-                ownership: Ownership { mode, owner },
-                plex,
-            };
-            let report = library()?.publish(&request).await?;
-            print_report(cli.json, &report, publish_text)
-        }
         // `run_offline` has already handled these.
         Command::Envelope { .. }
         | Command::Period { .. }
@@ -696,7 +551,8 @@ async fn main() -> anyhow::Result<()> {
         | Command::Dismiss { .. }
         | Command::Clip { .. }
         | Command::Fetch { .. }
-        | Command::Refine { .. } => Ok(()),
+        | Command::Refine { .. }
+        | Command::Export { .. } => Ok(()),
     }
 }
 
