@@ -74,7 +74,9 @@ jobs:
         working-directory: web
       - run: npm run build
         working-directory: web
-      - run: cargo build --locked --package dalsegno
+      - name: ffmpeg, which the service and the seed of the flows run
+        run: sudo apt-get update && sudo apt-get install --yes ffmpeg
+      - run: cargo build --locked --package dalsegno --package dalsegno-e2e-seed
       - run: npx playwright install --with-deps chromium
         working-directory: web
       - run: npm run e2e
@@ -110,7 +112,7 @@ jobs:
         with:
           tool: cargo-llvm-cov
       - name: Coverage summary
-        run: cargo llvm-cov --workspace --ignore-filename-regex 'crates/cli/' --summary-only
+        run: cargo llvm-cov --workspace --ignore-filename-regex 'crates/(cli|e2e-seed)/' --summary-only
 
   audit:
     runs-on: ubuntu-latest

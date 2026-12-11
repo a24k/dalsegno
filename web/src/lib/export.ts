@@ -1,0 +1,74 @@
+// Pure helpers of the export screen: the form, the request it makes and what blocks it.
+
+import type { ExportProposal, ExportRequest } from './types'
+
+/** What the person edits before a clip is exported. */
+export interface ExportForm {
+  name: string
+  artist: string
+  date: string
+  description: string
+  posterSeconds: number | null
+  overrideAirTime: boolean
+  publish: boolean
+}
+
+/** The form as the proposal fills it; the clip is published when a library is set. */
+export function formFromProposal(proposal: ExportProposal, library: boolean): ExportForm {
+  return {
+    name: proposal.name,
+    artist: proposal.artist,
+    date: proposal.date,
+    description: proposal.description,
+    posterSeconds: proposal.poster_seconds,
+    overrideAirTime: false,
+    publish: library,
+  }
+}
+
+/** Whether the name is still the one proposed. */
+function isNameUnchanged(proposal: ExportProposal, form: ExportForm): boolean {
+  return form.name.trim() === proposal.name
+}
+
+/** The request for a form: only the text that differs from the proposal, and the two flags. */
+export function exportBody(proposal: ExportProposal, form: ExportForm): ExportRequest {
+  const body: ExportRequest = {
+    override_air_time: form.overrideAirTime,
+    publish: form.publish,
+  }
+  if (!isNameUnchanged(proposal, form)) {
+    body.name = form.name.trim()
+  }
+  if (form.artist !== proposal.artist) {
+    body.artist = form.artist
+  }
+  if (form.date !== proposal.date) {
+    body.date = form.date
+  }
+  if (form.description !== proposal.description) {
+    body.description = form.description
+  }
+  const isPosterChanged = form.posterSeconds !== proposal.poster_seconds
+  if (proposal.kind === 'addition' && isPosterChanged && form.posterSeconds !== null) {
+    body.poster_seconds = form.posterSeconds
+  }
+  return body
+}
+
+/** Why the Export button is disabled, in words; empty when nothing blocks it. */
+export function blockers(proposal: ExportProposal, form: ExportForm, library: boolean): string[] {
+  const reasons: string[] = []
+  if (form.name.trim() === '') {
+    reasons.push('The name is empty.')
+  } else if (proposal.name_taken && isNameUnchanged(proposal, form)) {
+    reasons.push('A clip with this name already exists. Change the name.')
+  }
+  if (proposal.air !== null && !proposal.air.passes && !form.overrideAirTime) {
+    reasons.push('The cut leaves the time its version was on air. Tick "Export anyway".')
+  }
+  if (form.publish && !library) {
+    reasons.push('No library is set, so the clip cannot be moved into it.')
+  }
+  return reasons
+}

@@ -195,6 +195,17 @@ CREATE TABLE clips (
 );
 CREATE INDEX clips_change ON clips (change_id);
 
+-- Known answers for the evaluation harness (FR-E14, FR-N9), written when a draft is exported.
+CREATE TABLE confirmed_boundaries (
+  id INTEGER PRIMARY KEY,
+  clip_id INTEGER NOT NULL REFERENCES clips(id),
+  edge TEXT NOT NULL CHECK (edge IN ('start','end')),
+  time REAL NOT NULL,                 -- stream time chosen
+  offered TEXT,                       -- JSON report of the candidates shown, when there was one
+  confirmed_at INTEGER NOT NULL,
+  UNIQUE (clip_id, edge)
+);
+
 CREATE TABLE known_clips (
   id INTEGER PRIMARY KEY,
   program_id INTEGER NOT NULL REFERENCES programs(id),
@@ -229,7 +240,7 @@ CREATE TABLE ip_family_events (
 `core::timemap` has no formula. Lookups interpolate between the nearest measurements:
 
 - `sq` to stream time: `fragments`, falling back to `head_samples` for `sq` not yet stored.
-- Stream time to wall clock: `head_samples`.
+- Stream time to wall clock: `head_samples`. An export dates its name from the latest sample.
 
 Interpolating across more than 10 minutes is flagged as approximate in results.
 

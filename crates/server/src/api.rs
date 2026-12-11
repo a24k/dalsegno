@@ -12,6 +12,7 @@ use crate::changes::{
 };
 use crate::editor::{clip_candidates, clip_preview, clip_sheet};
 use crate::events::{CAPACITY, EventBus};
+use crate::export::{get_export, get_poster, post_export};
 use crate::known::{add_known_clip, list_known_clips, remove_known_clip};
 use crate::operations::{create_job, doctor, get_settings, put_settings};
 use crate::runner::now_ms;
@@ -25,6 +26,7 @@ use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use dalsegno_app::acquisition::{Acquisition, Library};
 use dalsegno_app::error::AcquireError;
+use dalsegno_app::export::Destination;
 use dalsegno_app::fetch::{SharedDatabase, lock};
 use dalsegno_app::settings::LiveSettings;
 use dalsegno_store::database::Database;
@@ -47,6 +49,8 @@ pub struct Services {
     pub settings: LiveSettings,
     /// The bootstrap values as the settings screen shows them.
     pub bootstrap: Value,
+    /// Where exports go, when a library is set.
+    pub destination: Option<Destination>,
 }
 
 /// What the handlers share.
@@ -150,6 +154,16 @@ impl From<AcquireError> for ApiError {
                 Self::new(StatusCode::CONFLICT, "invalid_request", message)
             }
             AcquireError::NotFound(_) => Self::not_found(),
+            AcquireError::NameTaken(name) => Self::new(
+                StatusCode::CONFLICT,
+                "name_taken",
+                &format!("a clip named {name} already exists"),
+            ),
+            AcquireError::Name(error) => Self::new(
+                StatusCode::BAD_REQUEST,
+                "invalid_name",
+                &format!("the name is not usable: {error}"),
+            ),
             other => Self::internal(&other.to_string()),
         }
     }
@@ -536,6 +550,8 @@ pub fn router(state: ApiState) -> Router {
         .route("/clips/{id}/candidates", get(clip_candidates))
         .route("/clips/{id}/preview", get(clip_preview))
         .route("/clips/{id}/sheet", get(clip_sheet))
+        .route("/clips/{id}/export", get(get_export).post(post_export))
+        .route("/clips/{id}/poster", get(get_poster))
         .route("/jobs", get(list_jobs).post(create_job))
         .route("/jobs/{id}", get(get_job))
         .route("/jobs/{id}/cancel", post(cancel_job))

@@ -187,6 +187,37 @@ impl Database {
             .transpose()
     }
 
+    /// Queues a job about one clip unless a job of its kind for that clip is waiting or
+    /// running, whatever else its target holds. Returns the new job's ID, or None.
+    pub fn enqueue_clip_job_once(
+        &self,
+        job: &NewJob,
+        clip_id: i64,
+        now: i64,
+    ) -> Result<Option<i64>, StoreError> {
+        let added = self.connection.execute(
+            "INSERT INTO jobs (kind, class, target, state, created_at) \
+             SELECT ?1, ?2, ?3, 'queued', ?4 WHERE NOT EXISTS ( \
+               SELECT 1 FROM jobs WHERE kind = ?1 AND json_extract(target, '$.clip') = ?5 \
+               AND state IN ('queued', 'running'))",
+            params![job.kind, job.class.as_str(), job.target, now, clip_id],
+        )?;
+        Ok((added > 0).then(|| self.connection.last_insert_rowid()))
+    }
+
+    /// Returns the job of this kind for one clip that is waiting or running, if there is one.
+    pub fn active_clip_job(&self, kind: &str, clip_id: i64) -> Result<Option<JobRow>, StoreError> {
+        let sql = format!(
+            "SELECT {COLUMNS} FROM jobs WHERE kind = ?1 AND json_extract(target, '$.clip') = ?2 \
+             AND state IN ('queued', 'running') ORDER BY id LIMIT 1"
+        );
+        self.connection
+            .query_row(&sql, params![kind, clip_id], read_job)
+            .optional()?
+            .map(checked)
+            .transpose()
+    }
+
     /// Takes the oldest waiting job of a class.
     pub fn claim_job(&self, class: JobClass, now: i64) -> Result<Option<JobRow>, StoreError> {
         let id: Option<i64> = self
@@ -314,6 +345,38 @@ mod tests {
         database.enqueue_job(&job(kind, JobClass::Cpu), 0).unwrap();
         let claimed = database.claim_job(JobClass::Cpu, 0).unwrap().unwrap();
         database.finish_job(claimed.id, outcome, at).unwrap();
+    }
+
+    #[test]
+    fn one_job_of_a_kind_waits_for_a_clip_whatever_its_target_holds() {
+        let database = Database::open_in_memory().unwrap();
+        let first = NewJob {
+            target: r#"{"clip":7,"request":{"publish":true}}"#.to_string(),
+            ..job("export", JobClass::Ffmpeg)
+        };
+        let second = NewJob {
+            target: r#"{"clip":7,"request":{"publish":false}}"#.to_string(),
+            ..job("export", JobClass::Ffmpeg)
+        };
+        let other = NewJob {
+            target: r#"{"clip":8,"request":{}}"#.to_string(),
+            ..job("export", JobClass::Ffmpeg)
+        };
+
+        let queued = database.enqueue_clip_job_once(&first, 7, 0).unwrap();
+        let refused = database.enqueue_clip_job_once(&second, 7, 0).unwrap();
+        let elsewhere = database.enqueue_clip_job_once(&other, 8, 0).unwrap();
+
+        assert!(queued.is_some() && elsewhere.is_some());
+        assert_eq!(refused, None);
+        assert_eq!(
+            database
+                .active_clip_job("export", 7)
+                .unwrap()
+                .map(|row| row.id),
+            queued
+        );
+        assert_eq!(database.active_clip_job("export", 9).unwrap(), None);
     }
 
     #[test]

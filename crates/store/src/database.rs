@@ -5,10 +5,11 @@ use std::path::Path;
 use std::time::Duration;
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
-const MIGRATIONS: [&str; 3] = [
+const MIGRATIONS: [&str; 4] = [
     include_str!("../migrations/0001_initial.sql"),
     include_str!("../migrations/0002_change_tracking.sql"),
     include_str!("../migrations/0003_draft_clips.sql"),
+    include_str!("../migrations/0004_confirmed_boundaries.sql"),
 ];
 const MIGRATION_COUNT: i64 = MIGRATIONS.len() as i64;
 
@@ -182,7 +183,7 @@ mod tests {
             )
             .unwrap();
 
-        assert_eq!(tables, 19);
+        assert_eq!(tables, 20);
     }
 
     #[test]
@@ -284,7 +285,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             (version(&database), state.as_str(), holds),
-            (3, "exported", 1)
+            (MIGRATION_COUNT, "exported", 1)
         );
     }
 }

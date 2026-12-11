@@ -1,0 +1,21 @@
+[package]
+name = "dalsegno-e2e-seed"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Fills a data directory with a synthetic stream for the Web UI's end-to-end tests."
+
+[[bin]]
+name = "dalsegno-e2e-seed"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+dalsegno-app.workspace = true
+dalsegno-io.workspace = true
+dalsegno-store.workspace = true
+
+[lints]
+workspace = true

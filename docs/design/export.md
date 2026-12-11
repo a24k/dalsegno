@@ -33,6 +33,30 @@ one on its own (G3).
    (FR-E5). A miss blocks export until the operator overrides it.
 5. Run `ensure-range` for the cut's video and audio (FR-E13).
 
+## Export job
+
+A clip is exported from its draft by one `export` job (ffmpeg class), which the Web UI and
+`dalsegno export` queue through `POST /clips/{id}/export`:
+
+1. Work the draft out into a cut: the stored audio fragment holding its start gives the keyframe
+   and `sq_first`, and the length runs from there to its end. An addition, a cycle of its
+   program's first version, and any other cycle take the three kinds of name below.
+2. Render the name, or check the one given, and propose the tags (FR-E7, FR-E8). The name is
+   refused when another clip has it, and a cycle outside its version's air time is refused unless
+   overridden (FR-E5).
+3. Hold the cut's fragments on both tracks under the draft's ID, then fetch what is missing.
+4. Assemble and verify as below, in the work area.
+5. Turn the draft into an exported clip, in one transaction with both confirmed boundaries and the
+   candidates reports shown for them (FR-E14).
+6. With `publish`, transfer and ask Plex as below. Without it, the folder waits in the work area,
+   and a later export of the clip only publishes it.
+
+The job records its progress after each step. A failure before step 5 leaves the draft as it was,
+so the operator can move its edges and export again.
+
+An addition's poster is chosen by its seconds from the start. `GET /clips/{id}/poster` shows that
+frame from the one stored video fragment holding it, so choosing never fetches.
+
 ## Assembly
 
 ```text
@@ -59,6 +83,8 @@ streams present, and the codecs unchanged.
 
 `core::naming` renders the program's template and validates the result (see
 [Security](architecture.md#security)).
+
+Datetimes come from stream time through the latest `head_samples` row, in JST.
 
 | Kind | Default | Datetime |
 | --- | --- | --- |

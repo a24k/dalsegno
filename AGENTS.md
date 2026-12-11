@@ -34,7 +34,7 @@ The same as CI:
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo llvm-cov --workspace --ignore-filename-regex 'crates/cli/' --summary-only
+cargo llvm-cov --workspace --ignore-filename-regex 'crates/(cli|e2e-seed)/' --summary-only
 ```
 
 For `web/`, from that directory, after `npm ci`:
@@ -44,13 +44,15 @@ npm run lint
 npm run check
 npm test
 npm run build
-cargo build --package dalsegno
+cargo build --package dalsegno --package dalsegno-e2e-seed
 npm run e2e
 ```
 
-`npm run e2e` starts `target/debug/dalsegno serve` on a temporary data directory, with no
-`DALSEGNO_*` setting or config file of your own; `npx playwright install chromium` fetches
-its browser once.
+`npm run e2e` starts `target/debug/dalsegno serve` twice on temporary data directories, with no
+`DALSEGNO_*` setting or config file of your own: one empty for the screens, and one that
+`dalsegno-e2e-seed` fills with a synthetic stream, with a temporary library and a fake Plex, for
+the flows that end in an export. Both need ffmpeg; `npx playwright install chromium` fetches the
+browser once.
 
 Run them one at a time and stop at the first failure. Never chain checks with commit, push and PR
 in one command, so a failure cannot slip through to a PR.

@@ -30,12 +30,13 @@
 | Change detail | `GET /changes/{id}` | `dalsegno diff` |
 | Comparison | `GET /changes/{id}/diff` | `dalsegno diff` |
 | Dismiss change | `POST /changes/{id}/dismiss` | `dalsegno dismiss` |
-| Create clip | `POST /clips` | `dalsegno clip`, `cut` |
-| Clip detail, edit | `GET`, `PATCH /clips/{id}` | `dalsegno clip`, `cut` |
+| Create clip | `POST /clips` | `dalsegno clip` |
+| Clip detail, edit | `GET`, `PATCH /clips/{id}` | `dalsegno clip` |
 | Boundary candidates | `GET /clips/{id}/candidates` | `dalsegno refine` |
 | Preview | `GET /clips/{id}/preview` (Range) | n/a |
 | Contact sheet | `GET /clips/{id}/sheet` | n/a |
-| Export, transfer | `POST /clips/{id}/export` | `dalsegno cut`, `publish` |
+| Export, transfer | `GET`, `POST /clips/{id}/export` | `dalsegno export` |
+| Poster frame | `GET /clips/{id}/poster` | n/a |
 | Known material | `GET`, `POST /programs/{id}/known-clips`, `DELETE /programs/{id}/known-clips/{clip}` | `dalsegno known` |
 | Jobs | `GET`, `POST /jobs`, `GET /jobs/{id}`, `POST /jobs/{id}/cancel` | `dalsegno jobs`, `fetch` |
 | Settings | `GET`, `PUT /settings` | `dalsegno set` |
@@ -82,7 +83,8 @@ the change as `GET` does and lets its holds lapse 7 days later; a change already
 optionally `version`, which must be the change's old or new version, and answers `201` with the
 clip; a cut must start at 0 or later, end after it starts and last at most 7 days, and an
 unknown change is a `404`. `PATCH /clips/{id}` takes any of `kind`, `start` and `end`, and is
-refused with `409` once the clip is exported. A `start` moves back to the keyframe that begins
+refused with `409` once the clip is exported, or while an export of it waits or runs. A
+`start` moves back to the keyframe that begins
 the stored audio fragment holding it (D-06), and a `start` with no stored audio is a `409`; an
 `end` is stored as given. A clip shows `id`, `state` (`draft` or
 `exported`), `kind`, `change_id`, `version_id`, `stream_id`, `start`, `end`, `name`,
@@ -102,6 +104,26 @@ queues nothing. `GET /clips/{id}/preview?edge=start|end` serves that edge's H.26
 `video/mp4` with `Range` requests (a single range of `a-b`, `a-` or `-n` gives `206`, one past
 the end `416`), and `GET /clips/{id}/sheet?edge=start|end` its contact sheet as `image/jpeg`.
 A bad `edge` is a `400`, and an edge without a current file a `404`.
+
+`GET /clips/{id}/export` gives the `clip`, `built_only` (exported but still in the work area),
+the `proposal` for a draft, the export `job` waiting or running for the clip, and whether a
+`library` and `plex` are set. The proposal holds the `kind` that shapes the name (`first_cycle`,
+`cycle` or `addition`), the `name` from the program's template, the `title`, `artist`, `date` and
+`description` tags, an addition's `poster_seconds`, the cut's `start` and `duration`, the
+`named_at` moment in Unix seconds, a cycle's `air` check (`from`, `until`, `passes`) and whether
+the name is already taken. `POST /clips/{id}/export` takes any of `name`, `artist`, `date`,
+`description`, `poster_seconds`, `override_air_time` and `publish` (default `true`), checks that
+the export can succeed, queues one `export` job and answers `202` as `GET` does, with the job.
+A bad name, tag or poster time is a `400`. A poster time outside the cut, a taken name
+(`name_taken`), a job already waiting
+(`export_running`), publishing with no library, a cycle outside its air time without the
+override, and a clip already in the library are each a `409`. The job holds the cut's fragments,
+fetches what is missing, builds the folder in the work area and turns the draft into an exported
+clip, keeping both boundaries with the candidates offered for them (FR-E14). With `publish` it
+then moves the folder into the library and asks Plex, and a second `POST` with `publish` moves a
+clip that was only built. `GET /clips/{id}/poster?at=<s>` serves the frame `s` seconds into a
+draft as `image/jpeg`, from stored video only: no stored video there is a `404`, a time outside
+the cut a `409`.
 
 `GET /settings` gives each operational setting with its `value`, the `default` from the file,
 environment or flags, and whether it is `overridden`, and the bootstrap values with secrets and
@@ -137,6 +159,8 @@ dalsegno dismiss  <change>
 dalsegno clip     --change <change> --kind <cycle|addition> --from <s> --to <s> [--version <v>]
 dalsegno clip     <clip> [--kind <k>] [--from <s>] [--to <s>]
 dalsegno refine   <clip>
+dalsegno export   <clip> [--name <n>] [--artist <a>] [--date <d>] [--description <d>]
+                  [--poster <s>] [--override-air-time] [--no-publish]
 dalsegno doctor   [--stream <id>]
 dalsegno set      [<key>=<value>]... [--reset <key>]...
 dalsegno set      --stream <id> title=<title>
@@ -158,10 +182,14 @@ change. `clip` starts a draft from a change, or shows a clip, or reshapes a draf
 `--kind`, `--from` or `--to`. `refine` asks for a draft clip's boundary candidates, waits for the
 `candidates` job when the service has to make them (it follows the job every 2 s, for at most
 30 minutes), and shows each edge's candidates best first and, for a cycle, the measured period.
+`export` queues a clip's export with what it was given in place of the proposals, waits for the
+job (for at most 12 hours) and shows the name, the folder and Plex's answer. With `--no-publish`
+it stops once the folder is built in the work area, and running `export` again moves it into the
+library.
 
 A running job that reports progress shows its share done and, from its pace so far, about how
-long is left. So far only backfill reports, after each 500 fragments, and the API returns it as
-`progress` from 0 to 1.
+long is left. Backfill reports after each 500 fragments, and export after each step, and the API
+returns it as `progress` from 0 to 1.
 
 A stream shows its holes as fragments, of every format: `open_fragments` are in gaps still to be
 filled, and `lost_fragments` in gaps that left the DVR first, which stay holes. `status` shows them
@@ -180,20 +208,12 @@ dalsegno diff     --env <file> --period <s> --against <file> --against-period <s
 
 Envelope input accepts `.npy` so that existing Python results can be used directly.
 
-Until milestone 5 these commands run in process (D-17) and need `--data-dir` or
-`DALSEGNO_DATA`:
-
-```text
-dalsegno candidates <id> --time <s>
-dalsegno cut        <id> --kind <kind> --start-sq <sq> --duration <s> --named-at <unix>
-dalsegno publish    <clip> --library <dir>
-```
-
 `program` is optional. A stream gets a program from its title the first time analysis or a cut
 needs one, so changes are noticed without it, and `program` then changes the names in place.
 
 Use the CLI when a judgement looks suspicious, for example a region classified as new that
-may actually be existing, to inspect the internals, or to cut a manually specified range.
+may actually be existing, to inspect the internals, or to export a range chosen by hand with
+`clip` and `export`.
 Each Web UI operation calls the same API, so it can be reproduced from the CLI.
 
 ## Notifications

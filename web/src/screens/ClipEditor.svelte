@@ -66,6 +66,8 @@
     <button type="button" disabled={editor.unsaved.length === 0} onclick={save}>Save</button>
     {#if editor.unsaved.length > 0}
       <span class="state" data-state="unsaved">unsaved changes</span>
+    {:else}
+      <a href="/clips/{clip.id}/export">Export</a>
     {/if}
   {/if}
 {:else if editor.error}

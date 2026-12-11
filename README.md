@@ -62,7 +62,9 @@ the environment or the command line only.
 | `DALSEGNO_WEBHOOK_FORMAT` | `slack` | `slack`, `mattermost` (attachments) or `ntfy` (plain text). |
 | `DALSEGNO_PUBLIC_URL` | none | Base of the links in notifications. |
 | `DALSEGNO_DAILY_SUMMARY` | off | Time of a daily summary, `HH:MM` in Japan time. |
-| `DALSEGNO_PLEX_URL`, `DALSEGNO_PLEX_TOKEN` | none | Optional: a Plex server to ask for a scan after publishing. |
+| `DALSEGNO_LIBRARY_MODE` | `640` | Octal mode of exported files in the library. |
+| `DALSEGNO_LIBRARY_OWNER` | none | `uid:gid` of exported files, when they must differ from the service's. |
+| `DALSEGNO_PLEX_URL`, `DALSEGNO_PLEX_TOKEN`, `DALSEGNO_PLEX_SECTION` | none | Optional: a Plex server and library section to ask for a scan after publishing. All three are needed. |
 | `DALSEGNO_IP_POLICY` | `v6-first` | `v6-first`, `v4-first`, `v6-only` or `v4-only`. |
 | `DALSEGNO_REQUESTS_PER_SECOND`, `DALSEGNO_CONCURRENCY` | `4`, `4` | The one request budget shared by every stream and job. |
 
@@ -80,7 +82,7 @@ wait in the database.
 | `add`, `start`, `stop` | Register a stream, and start or stop following it. |
 | `status`, `jobs`, `changes` | Show what the running service is doing. |
 | `doctor` | Check tools, the IPv6 route and URL resolution for a stream. |
-| `candidates`, `refine`, `cut`, `publish` | Find cut points, measure them, write a folder and move it into the library. |
+| `clip`, `refine`, `export` | Shape a clip, see where its edges could go, then build its folder and move it into the library. |
 | `envelope`, `period`, `scan`, `diff` | Analyse files offline. |
 
 Commands that read the service go through its API (`--url`, `DALSEGNO_URL`); `--json` prints

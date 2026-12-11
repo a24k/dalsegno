@@ -261,3 +261,51 @@ export interface ClipCandidates {
 }
 
 export type Edge = 'start' | 'end'
+
+/** What a cycle cut from a version says about the time that version was on air. */
+export interface AirCheck {
+  from: number
+  until: number | null
+  passes: boolean
+}
+
+export type ProposalKind = 'first_cycle' | 'cycle' | 'addition'
+
+/** What the service proposes to name and tag a draft clip with. Times are stream seconds. */
+export interface ExportProposal {
+  kind: ProposalKind
+  name: string
+  title: string
+  artist: string
+  date: string
+  description: string
+  poster_seconds: number | null
+  start: number
+  duration: number
+  /** Unix seconds of the moment the name refers to. */
+  named_at: number
+  air: AirCheck | null
+  name_taken: boolean
+}
+
+/** What `GET /clips/{id}/export` answers. */
+export interface ClipExport {
+  clip: Clip
+  /** Built, but still in the work area and not yet in the library. */
+  built_only: boolean
+  proposal: ExportProposal | null
+  job: Job | null
+  library: boolean
+  plex: boolean
+}
+
+/** The body of `POST /clips/{id}/export`; every field is optional. */
+export interface ExportRequest {
+  name?: string
+  artist?: string
+  date?: string
+  description?: string
+  poster_seconds?: number
+  override_air_time?: boolean
+  publish?: boolean
+}

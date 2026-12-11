@@ -1,0 +1,577 @@
+//! Exporting a draft clip: what is proposed for it, the cut, and the move into the library
+//! (FR-U5, FR-E5, FR-E8, FR-E14). The clip keeps its ID, and turns `exported` once its folder
+//! is built.
+
+use super::candidates::Ensure;
+use super::cut::{
+    AirTime, Assembler, CutReport, CutRequest, SPARE_FRAGMENTS, TagEdits, expected_fragments,
+    is_inside_cut, poster_seconds, prepare,
+};
+use super::editor::{Edge, EdgeReport, Fetching, editor_state};
+use super::publish::{PlexTarget, PublishReport, PublishRequest};
+use crate::acquisition::{Acquisition, Library};
+use crate::error::AcquireError;
+use crate::fetch::lock;
+use crate::lifecycle::ensure_program;
+use crate::time::now_ms;
+use dalsegno_core::export::{CutError, ExportKind, check_air_time};
+use dalsegno_io::ffmpeg::Ffmpeg;
+use dalsegno_io::transfer::Ownership;
+use dalsegno_store::clips::{
+    ClipKind, ClipRow, ClipState, ClipStatus, FinishedExport, NewBoundary, NewClip, PlexStatus,
+};
+use dalsegno_store::database::Database;
+use dalsegno_store::jobs::{JobClass, NewJob};
+use dalsegno_store::programs::ProgramRow;
+use dalsegno_store::streams::StreamRow;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::path::{Path, PathBuf};
+
+/// The kind of the job that exports a clip.
+pub const EXPORT: &str = "export";
+const MILLIS_PER_SECOND: f64 = 1000.0;
+/// Shares of the job's progress at the end of each step.
+const HELD: f64 = 0.05;
+const FETCHED: f64 = 0.4;
+const BUILT: f64 = 0.8;
+
+/// What a person chose for an export (FR-E8). What is not given is proposed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExportRequest {
+    /// A name to use instead of the rendered one.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Tags to use instead of the proposed ones.
+    #[serde(default, flatten)]
+    pub tags: TagEdits,
+    /// Where the poster frame of an addition sits, in seconds from its start.
+    #[serde(default)]
+    pub poster_seconds: Option<f64>,
+    /// Goes ahead with a cycle outside the time its version was on air (FR-E5).
+    #[serde(default)]
+    pub override_air_time: bool,
+    /// Moves the folder into the library and asks Plex, rather than stopping in the work area.
+    #[serde(default = "publishes")]
+    pub publish: bool,
+}
+
+fn publishes() -> bool {
+    true
+}
+
+impl Default for ExportRequest {
+    fn default() -> Self {
+        Self {
+            name: None,
+            tags: TagEdits::default(),
+            poster_seconds: None,
+            override_air_time: false,
+            publish: true,
+        }
+    }
+}
+
+/// The stored target of an export job.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExportTarget {
+    /// Clip row ID.
+    pub clip: i64,
+    /// What was chosen.
+    pub request: ExportRequest,
+}
+
+impl ExportTarget {
+    /// Returns the job.
+    pub fn job(&self) -> Result<NewJob, AcquireError> {
+        Ok(NewJob {
+            kind: EXPORT.to_string(),
+            class: JobClass::Ffmpeg,
+            target: serde_json::to_string(self).map_err(|_| AcquireError::Task)?,
+        })
+    }
+
+    /// Reads a stored target.
+    pub fn parse(target: &str) -> Option<Self> {
+        serde_json::from_str(target).ok()
+    }
+}
+
+/// Where exported folders go.
+#[derive(Debug, Clone)]
+pub struct Destination {
+    /// Library root.
+    pub library_root: PathBuf,
+    /// Owner and mode of what arrives.
+    pub ownership: Ownership,
+    /// Plex, when it is set up.
+    pub plex: Option<PlexTarget>,
+}
+
+/// Whether a cycle lies in the time its version was on air (FR-E5).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct AirCheck {
+    /// When the version went on air, in stream time.
+    pub from: f64,
+    /// When it was superseded, if it was.
+    pub until: Option<f64>,
+    /// Whether the cut lies inside.
+    pub passes: bool,
+}
+
+/// What an export of a draft would make, before anything is fetched.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ExportProposal {
+    /// `first_cycle`, `cycle` or `addition`, which decides the form of the name.
+    pub kind: &'static str,
+    /// Folder and file name.
+    pub name: String,
+    /// The `title` tag.
+    pub title: String,
+    /// The `artist` tag.
+    pub artist: String,
+    /// The `date` tag.
+    pub date: String,
+    /// The `description` tag.
+    pub description: String,
+    /// Where an addition's poster sits, in seconds from its start. A cycle uses the thumbnail.
+    pub poster_seconds: Option<f64>,
+    /// Start of the cut, in stream time.
+    pub start: f64,
+    /// Length, in seconds.
+    pub duration: f64,
+    /// The moment the name refers to, in Unix seconds.
+    pub named_at: i64,
+    /// The air-time check of a cycle cut from a version.
+    pub air: Option<AirCheck>,
+    /// Whether a clip already has this name, which blocks the export.
+    pub name_taken: bool,
+}
+
+/// What an export did.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ExportReport {
+    /// Clip row ID.
+    pub clip: i64,
+    /// The folder built in the work area, when this run built it.
+    pub built: Option<CutReport>,
+    /// The move into the library, when this run made it.
+    pub published: Option<PublishReport>,
+}
+
+/// A draft, worked out into a cut.
+struct DraftPlan {
+    row: StreamRow,
+    program: ProgramRow,
+    start_sq: u64,
+    start: f64,
+    cut: CutRequest,
+    air: Option<AirCheck>,
+}
+
+fn kind_name(kind: ExportKind) -> &'static str {
+    match kind {
+        ExportKind::FirstCycle => "first_cycle",
+        ExportKind::Cycle => "cycle",
+        ExportKind::Addition => "addition",
+    }
+}
+
+/// Dates a stream time from the latest head the follower saw, in Unix seconds.
+fn unix_seconds_at(database: &Database, stream_id: i64, time: f64) -> Result<i64, AcquireError> {
+    let sample = database
+        .latest_head_sample(stream_id)?
+        .ok_or(AcquireError::InvalidRequest(
+            "the stream has not been followed, so the cut cannot be dated",
+        ))?;
+    let at_ms = sample.observed_at as f64 - (sample.head_time - time) * MILLIS_PER_SECOND;
+    Ok((at_ms / MILLIS_PER_SECOND).round() as i64)
+}
+
+fn clip_status(database: &Database, id: i64) -> Result<ClipStatus, AcquireError> {
+    database
+        .clip_status(id)?
+        .ok_or(AcquireError::NotFound("clip"))
+}
+
+fn air_check(kind: ExportKind, air: Option<AirTime>, start: f64, end: f64) -> Option<AirCheck> {
+    match (kind, air) {
+        (ExportKind::Addition, _) | (_, None) => None,
+        (ExportKind::FirstCycle | ExportKind::Cycle, Some(air)) => Some(AirCheck {
+            from: air.from,
+            until: air.until,
+            passes: check_air_time(start, end, air.from, air.until).is_ok(),
+        }),
+    }
+}
+
+/// Works a draft out into a cut: its keyframe, length, kind of name and air time.
+fn plan_draft(
+    database: &Database,
+    clip: &ClipStatus,
+    request: &ExportRequest,
+) -> Result<DraftPlan, AcquireError> {
+    let (Some(start), Some(end)) = (clip.start, clip.end) else {
+        return Err(AcquireError::InvalidRequest("the clip has been exported"));
+    };
+    let row = database
+        .stream(clip.stream_id)?
+        .ok_or(AcquireError::NotFound("stream"))?;
+    let first = database
+        .fragment_row_at_time(clip.stream_id, row.stream.audio_itag, start)?
+        .ok_or(AcquireError::InvalidRequest(
+            "no stored audio places this time",
+        ))?;
+    let version = match clip.version_id {
+        Some(id) => Some(
+            database
+                .version_status(id)?
+                .ok_or(AcquireError::NotFound("version"))?,
+        ),
+        None => None,
+    };
+    let kind = match (clip.kind, &version) {
+        (ClipKind::Addition, _) => ExportKind::Addition,
+        (ClipKind::Cycle, Some((_, true))) => ExportKind::FirstCycle,
+        (ClipKind::Cycle, _) => ExportKind::Cycle,
+    };
+    let named_time = match (kind, &version) {
+        (ExportKind::FirstCycle | ExportKind::Cycle, Some((version, _))) => version.on_air_from,
+        _ => first.stream_time,
+    };
+    let air_time = version.as_ref().map(|(version, _)| AirTime {
+        from: version.on_air_from,
+        until: version.on_air_until,
+    });
+    let cut = CutRequest {
+        kind,
+        duration: end - first.stream_time,
+        named_at: unix_seconds_at(database, clip.stream_id, named_time)?,
+        air_time,
+        override_air_time: request.override_air_time,
+        tags: request.tags.clone(),
+        poster_seconds: request.poster_seconds,
+        name: request.name.clone(),
+    };
+    Ok(DraftPlan {
+        program: ensure_program(database, &row)?,
+        row,
+        start_sq: first.sq,
+        start: first.stream_time,
+        air: air_check(kind, air_time, first.stream_time, end),
+        cut,
+    })
+}
+
+/// Proposes the name, tags and poster of a draft's export, with what `request` already chose
+/// in place of the proposals.
+pub fn export_proposal(
+    library: &Library,
+    clip_id: i64,
+    request: &ExportRequest,
+) -> Result<ExportProposal, AcquireError> {
+    let database = lock(&library.database)?;
+    let clip = clip_status(&database, clip_id)?;
+    if clip.state != ClipState::Draft {
+        return Err(AcquireError::InvalidRequest("the clip has been exported"));
+    }
+    let plan = plan_draft(&database, &clip, request)?;
+    let (name, tags) = prepare(&plan.cut, &plan.program, &plan.row)?;
+    let cut = &plan.cut;
+    Ok(ExportProposal {
+        kind: kind_name(cut.kind),
+        name_taken: database.clip_by_name(&name.name)?.is_some(),
+        name: name.name,
+        title: tags.title,
+        artist: tags.artist,
+        date: tags.date,
+        description: tags.description,
+        poster_seconds: (cut.kind == ExportKind::Addition).then(|| poster_seconds(cut)),
+        start: plan.start,
+        duration: cut.duration,
+        named_at: cut.named_at,
+        air: plan.air,
+    })
+}
+
+/// The folder a built but unpublished clip waits in.
+fn work_folder(library: &Library, clip: &ClipRow) -> PathBuf {
+    library
+        .work
+        .join(format!("clip-{}", clip.id))
+        .join(&clip.clip.name)
+}
+
+/// Whether an exported clip still waits in the work area.
+fn is_waiting(library: &Library, clip: &ClipRow) -> bool {
+    clip.output_path.as_deref().map(Path::new) == Some(work_folder(library, clip).as_path())
+}
+
+/// Whether a clip was built but not yet moved into the library.
+pub fn is_built_only(library: &Library, clip_id: i64) -> Result<bool, AcquireError> {
+    let row = lock(&library.database)?.clip(clip_id)?;
+    Ok(row.is_some_and(|row| is_waiting(library, &row)))
+}
+
+fn check_exported(
+    library: &Library,
+    database: &Database,
+    clip_id: i64,
+    request: &ExportRequest,
+) -> Result<(), AcquireError> {
+    let row = database
+        .clip(clip_id)?
+        .ok_or(AcquireError::NoClip(clip_id))?;
+    match (is_waiting(library, &row), request.publish) {
+        (true, true) => Ok(()),
+        (true, false) => Err(AcquireError::InvalidRequest("the clip is already built")),
+        (false, _) => Err(AcquireError::InvalidRequest(
+            "the clip is already in the library",
+        )),
+    }
+}
+
+/// Checks that an export can start, so that a request that cannot succeed is refused before a
+/// job is queued for it.
+pub fn check_export(
+    library: &Library,
+    clip_id: i64,
+    request: &ExportRequest,
+    destination: Option<&Destination>,
+) -> Result<(), AcquireError> {
+    if request.publish && destination.is_none() {
+        return Err(AcquireError::InvalidRequest(
+            "no library is set, so the clip can only be built",
+        ));
+    }
+    let database = lock(&library.database)?;
+    let clip = clip_status(&database, clip_id)?;
+    if clip.state == ClipState::Exported {
+        return check_exported(library, &database, clip_id, request);
+    }
+    let plan = plan_draft(&database, &clip, request)?;
+    let (name, _) = prepare(&plan.cut, &plan.program, &plan.row)?;
+    if database.clip_by_name(&name.name)?.is_some() {
+        return Err(AcquireError::NameTaken(name.name));
+    }
+    let is_poster_outside = request
+        .poster_seconds
+        .is_some_and(|seconds| !is_inside_cut(seconds, plan.cut.duration));
+    if is_poster_outside {
+        return Err(AcquireError::InvalidRequest(
+            "the poster frame lies outside the cut",
+        ));
+    }
+    if plan.air.is_some_and(|air| !air.passes) && !request.override_air_time {
+        return Err(AcquireError::InvalidRequest(
+            "the cut leaves the time its version was on air",
+        ));
+    }
+    Ok(())
+}
+
+/// The boundaries confirmed by exporting a draft, each with the candidates shown for it.
+fn confirmed_boundaries(
+    library: &Library,
+    clip: &ClipStatus,
+    start: f64,
+) -> Result<Vec<NewBoundary>, AcquireError> {
+    let editor = editor_state(library, clip.id)?;
+    let offered =
+        |report: Option<EdgeReport>| report.and_then(|report| serde_json::to_string(&report).ok());
+    Ok(vec![
+        NewBoundary {
+            edge: Edge::Start.as_str(),
+            time: start,
+            offered: offered(editor.start),
+        },
+        NewBoundary {
+            edge: Edge::End.as_str(),
+            time: clip.end.unwrap_or(start),
+            offered: offered(editor.end),
+        },
+    ])
+}
+
+/// The clip as it will be recorded, before its last fragment is known.
+fn clip_row(clip_id: i64, status: &ClipStatus, plan: &DraftPlan, sq_last: u64) -> ClipRow {
+    let (cut, row) = (&plan.cut, &plan.row);
+    ClipRow {
+        id: clip_id,
+        clip: NewClip {
+            name: String::new(),
+            kind: status.kind,
+            stream_id: row.id,
+            video_itag: row.stream.video_itag.unwrap_or_default(),
+            audio_itag: row.stream.audio_itag,
+            sq_first: plan.start_sq,
+            sq_last,
+            duration: cut.duration,
+            metadata: String::new(),
+            poster_time: (cut.kind == ExportKind::Addition).then(|| poster_seconds(cut)),
+        },
+        output_path: None,
+        plex_status: PlexStatus::None,
+    }
+}
+
+/// Builds a draft's folder in the work area, and turns it into an exported clip.
+async fn build_draft<E: Ensure>(
+    library: &Library,
+    tools: &Ffmpeg,
+    clip_id: i64,
+    request: &ExportRequest,
+    ensure: &E,
+    progress: &(dyn Fn(f64) + Send + Sync),
+) -> Result<CutReport, AcquireError> {
+    let (status, plan, name, tags) = {
+        let database = lock(&library.database)?;
+        let status = clip_status(&database, clip_id)?;
+        let plan = plan_draft(&database, &status, request)?;
+        let (name, tags) = prepare(&plan.cut, &plan.program, &plan.row)?;
+        (status, plan, name, tags)
+    };
+    let row = &plan.row;
+    let video_itag = row
+        .stream
+        .video_itag
+        .ok_or_else(|| AcquireError::NoVideo(row.stream.video_id.clone()))?;
+    let tracks = [video_itag, row.stream.audio_itag];
+    let needed = plan
+        .start_sq
+        .saturating_add(expected_fragments(&plan.cut, row));
+    let spare = needed.saturating_add(SPARE_FRAGMENTS);
+    lock(&library.database)?.hold_draft(clip_id, row.id, tracks, plan.start_sq, spare)?;
+    progress(HELD);
+    for itag in tracks {
+        ensure.ensure(row, itag, plan.start_sq, needed).await?;
+    }
+    progress(FETCHED);
+    let base = clip_row(clip_id, &status, &plan, spare);
+    let clip = ClipRow {
+        clip: NewClip {
+            name: name.name.clone(),
+            metadata: json!({
+                "title": tags.title,
+                "artist": tags.artist,
+                "date": tags.date,
+                "description": tags.description,
+                "named_at": plan.cut.named_at,
+            })
+            .to_string(),
+            ..base.clip
+        },
+        ..base
+    };
+    let assembler = Assembler {
+        library,
+        tools,
+        row,
+    };
+    let range = match assembler.plan(&clip, &plan.cut) {
+        Err(AcquireError::Cut(CutError::ShortOfFragments { .. })) => {
+            for itag in tracks {
+                ensure.ensure(row, itag, needed + 1, spare).await?;
+            }
+            assembler.plan(&clip, &plan.cut)?
+        }
+        planned => planned?,
+    };
+    let clip = ClipRow {
+        clip: NewClip {
+            sq_last: range.sq_last,
+            ..clip.clip
+        },
+        ..clip
+    };
+    let report = assembler.build(&clip, range, tags).await?;
+    progress(BUILT);
+    let boundaries = confirmed_boundaries(library, &status, plan.start)?;
+    let output_path = report.folder.to_string_lossy().to_string();
+    let finished = lock(&library.database)?.finish_export(
+        clip_id,
+        &FinishedExport {
+            clip: &clip.clip,
+            output_path: &output_path,
+            boundaries: &boundaries,
+            at: now_ms(),
+        },
+    );
+    if !matches!(finished, Ok(true)) {
+        // The folder belongs to no clip, so it would only be left to pile up.
+        if let Err(error) = std::fs::remove_dir_all(&report.folder) {
+            tracing::warn!(%error, "a folder no clip owns was not removed");
+        }
+    }
+    match finished {
+        Ok(true) => Ok(report),
+        Ok(false) => Err(AcquireError::InvalidRequest("the clip has been exported")),
+        Err(_) if lock(&library.database)?.clip_by_name(&name.name)?.is_some() => {
+            Err(AcquireError::NameTaken(name.name))
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// Exports a clip through `ensure`: builds a draft, then publishes it when asked. A clip that
+/// was built but not published is only published.
+pub(crate) async fn export_with<E: Ensure>(
+    library: &Library,
+    tools: &Ffmpeg,
+    clip_id: i64,
+    request: &ExportRequest,
+    destination: Option<&Destination>,
+    ensure: &E,
+    progress: &(dyn Fn(f64) + Send + Sync),
+) -> Result<ExportReport, AcquireError> {
+    check_export(library, clip_id, request, destination)?;
+    let state = clip_status(&*lock(&library.database)?, clip_id)?.state;
+    let built = match state {
+        ClipState::Draft => {
+            Some(build_draft(library, tools, clip_id, request, ensure, progress).await?)
+        }
+        ClipState::Exported => None,
+    };
+    let published = match destination.filter(|_| request.publish) {
+        Some(destination) => Some(
+            library
+                .publish(&PublishRequest {
+                    clip: clip_id,
+                    library_root: destination.library_root.clone(),
+                    ownership: destination.ownership,
+                    plex: destination.plex.clone(),
+                })
+                .await?,
+        ),
+        None => None,
+    };
+    progress(1.0);
+    Ok(ExportReport {
+        clip: clip_id,
+        built,
+        published,
+    })
+}
+
+impl Acquisition {
+    /// Exports a clip, fetching whatever its cut lacks from the origin (FR-E13).
+    pub async fn export(
+        &self,
+        library: &Library,
+        tools: &Ffmpeg,
+        target: &ExportTarget,
+        destination: Option<&Destination>,
+        progress: &(dyn Fn(f64) + Send + Sync),
+    ) -> Result<ExportReport, AcquireError> {
+        export_with(
+            library,
+            tools,
+            target.clip,
+            &target.request,
+            destination,
+            &Fetching(self, library),
+            progress,
+        )
+        .await
+    }
+}

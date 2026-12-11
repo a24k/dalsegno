@@ -2,57 +2,8 @@
 
 use dalsegno_app::analysis::Diff;
 use dalsegno_app::doctor::DoctorReport;
-use dalsegno_app::export::{CandidateReport, CutReport, PublishReport};
 use dalsegno_app::offline::{PeriodReport, ScanReport};
 use dalsegno_app::probe::ProbeReport;
-
-pub(crate) fn candidates_text(report: &CandidateReport) -> String {
-    let starts: String = report
-        .starts
-        .iter()
-        .map(|start| {
-            format!(
-                "start sq {} at {:.3} ({:?})\n",
-                start.keyframe.sq, start.keyframe.time, start.evidence
-            )
-        })
-        .collect();
-    let ends: String = report
-        .ends
-        .iter()
-        .map(|end| {
-            format!(
-                "end at {:.3} ({:?}, {:?})\n",
-                end.time, end.evidence, end.edge
-            )
-        })
-        .collect();
-    format!(
-        "{starts}{ends}contact sheet: {}\n",
-        report.contact_sheet.display()
-    )
-}
-
-pub(crate) fn cut_text(report: &CutReport) -> String {
-    format!(
-        "clip: {}\nname: {}\nfolder: {}\nfragments: {}..={}\nduration: {:.3}\n",
-        report.clip_id,
-        report.name,
-        report.folder.display(),
-        report.range.sq_first,
-        report.range.sq_last,
-        report.duration
-    )
-}
-
-pub(crate) fn publish_text(report: &PublishReport) -> String {
-    let plex = report.plex.as_deref().unwrap_or("not asked");
-    format!(
-        "target: {}\nalready there: {}\nplex: {plex}\n",
-        report.target.display(),
-        report.already_there
-    )
-}
 
 pub(crate) fn period_text(report: &PeriodReport) -> String {
     match (report.period, report.testable_up_to) {

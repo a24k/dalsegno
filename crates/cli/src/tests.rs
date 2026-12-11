@@ -208,3 +208,44 @@ fn refine_takes_a_clip() {
     assert!(parse(&["dalsegno", "refine"]).is_err());
     assert!(parse(&["dalsegno", "refine", "abcDEF123_-", "--boundary", "1"]).is_err());
 }
+
+#[test]
+fn export_takes_a_clip_and_optional_choices() {
+    let cli = Cli::try_parse_from([
+        "dalsegno",
+        "export",
+        "7",
+        "--name",
+        "Mine (2026)",
+        "--poster",
+        "42",
+        "--no-publish",
+    ])
+    .unwrap();
+
+    let Some(Command::Export {
+        clip,
+        name,
+        poster,
+        no_publish,
+        override_air_time,
+        ..
+    }) = cli.command
+    else {
+        panic!("not an export");
+    };
+    assert_eq!(
+        (clip, name.as_deref(), poster, no_publish, override_air_time),
+        (7, Some("Mine (2026)"), Some(42.0), true, false)
+    );
+}
+
+#[test]
+fn the_in_process_cut_commands_are_gone() {
+    for command in ["cut", "publish", "candidates"] {
+        assert!(
+            Cli::try_parse_from(["dalsegno", command, "x"]).is_err(),
+            "{command}"
+        );
+    }
+}

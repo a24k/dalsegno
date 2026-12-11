@@ -1,18 +1,24 @@
-//! Cutting from the CLI: candidates, assembly, transfer and Plex (`docs/design/export.md`).
+//! Exporting clips: candidates, assembly, transfer and Plex (`docs/design/export.md`).
 
 mod candidates;
 mod cut;
+mod draft;
 mod editor;
+mod poster;
 mod publish;
 #[cfg(test)]
 mod tests;
 
-pub use candidates::{CandidateReport, RefineReport};
-pub use cut::{AirTime, CutReport, CutRequest, TagEdits};
-pub use dalsegno_core::export::{DEFAULT_SUFFIX, DEFAULT_TEMPLATE, ExportKind};
+pub use candidates::RefineReport;
+pub use cut::{CutReport, TagEdits};
+pub use dalsegno_core::export::{DEFAULT_SUFFIX, DEFAULT_TEMPLATE, ExportKind, given_name};
 pub use dalsegno_core::redact::Redacted;
 pub use dalsegno_io::transfer::Ownership;
 pub use dalsegno_store::programs::NewProgram;
+pub use draft::{
+    AirCheck, Destination, EXPORT, ExportProposal, ExportReport, ExportRequest, ExportTarget,
+    check_export, export_proposal, is_built_only,
+};
 pub use editor::{
     CANDIDATES, CandidatesTarget, Edge, EdgeFile, EdgeReport, EditorState, PeriodReport,
     STALE_MARGIN_SECONDS, Window, editor_state, is_edge_current, is_period_current,

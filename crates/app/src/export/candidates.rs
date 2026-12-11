@@ -1,6 +1,6 @@
 //! Boundary candidates and the frame-accurate period (FR-E2, FR-E3, FR-E4).
 
-use crate::acquisition::{Acquisition, Library};
+use crate::acquisition::Library;
 use crate::error::AcquireError;
 use crate::fetch::lock;
 use dalsegno_core::export::{
@@ -18,7 +18,8 @@ use tokio::task::spawn_blocking;
 /// How far either side of a boundary is examined, in seconds.
 pub(super) const MARGIN_SECONDS: f64 = 20.0;
 
-/// What a neighbourhood of a boundary holds.
+/// What a neighbourhood of a boundary holds, as the tests against real fragments read it.
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CandidateReport {
     /// The time examined.
@@ -55,9 +56,11 @@ pub(super) trait Ensure {
     ) -> impl Future<Output = Result<(), AcquireError>>;
 }
 
-/// An async closure used as an [`Ensure`], as the tests and the CLI do.
+/// An async closure used as an [`Ensure`], as the tests do.
+#[cfg(test)]
 pub(super) struct Using<F>(pub(super) F);
 
+#[cfg(test)]
 impl<F> Ensure for Using<F>
 where
     F: AsyncFn(&StreamRow, u32, u64, u64) -> Result<(), AcquireError>,
@@ -212,6 +215,7 @@ pub(super) async fn examine(
 }
 
 /// Lists where a cut near `time` could start and end, from fragments `ensure` brings in.
+#[cfg(test)]
 pub(crate) async fn candidates_with<F>(
     library: &Library,
     tools: &Ffmpeg,
@@ -256,20 +260,4 @@ pub(super) async fn refine_with<E: Ensure>(
         audio: period,
         video: refine_period(&black[0], &black[1], period),
     })
-}
-
-impl Acquisition {
-    /// Lists where a cut near `time` could start and end. A person chooses (G3).
-    pub async fn candidates(
-        &self,
-        library: &Library,
-        tools: &Ffmpeg,
-        stream: &str,
-        time: f64,
-    ) -> Result<CandidateReport, AcquireError> {
-        let ensure = async |row: &StreamRow, itag, first, last| {
-            self.ensure_range(library, row, itag, first, last).await
-        };
-        candidates_with(library, tools, stream, time, ensure).await
-    }
 }

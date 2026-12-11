@@ -2,8 +2,10 @@
 //!
 //! The environment wins, so a container can override a mounted file.
 
+use crate::export::{Destination, PlexTarget};
 use chrono::NaiveTime;
 use dalsegno_core::redact::Redacted;
+use dalsegno_io::transfer::Ownership;
 use dalsegno_io::webhook::WebhookFormat;
 use serde::Deserialize;
 use std::env;
@@ -57,6 +59,9 @@ struct FileSettings {
     daily_summary: Option<String>,
     plex_url: Option<String>,
     plex_token: Option<String>,
+    plex_section: Option<u32>,
+    library_mode: Option<String>,
+    library_owner: Option<String>,
 }
 
 /// The settings the service starts from.
@@ -85,6 +90,48 @@ pub struct Config {
     pub plex_url: Option<String>,
     /// Plex token.
     pub plex_token: Option<Redacted<String>>,
+    /// Plex library section that exports land in.
+    pub plex_section: Option<u32>,
+    /// Mode of exported files in the library.
+    pub library_mode: u32,
+    /// Owner of exported files in the library, as uid and gid.
+    pub library_owner: Option<(u32, u32)>,
+}
+
+/// Mode of exported files when none is set.
+pub const DEFAULT_LIBRARY_MODE: u32 = 0o640;
+const BAD_LIBRARY_MODE: &str =
+    "DALSEGNO_LIBRARY_MODE is not an octal mode such as 640, so 640 is used";
+const BAD_LIBRARY_OWNER: &str =
+    "DALSEGNO_LIBRARY_OWNER is not uid:gid, so files keep the service's owner";
+const BAD_PLEX_SECTION: &str = "DALSEGNO_PLEX_SECTION is not a number, so Plex is not asked";
+
+/// Reads an octal file mode such as `640`.
+pub fn parse_mode(text: &str) -> Option<u32> {
+    u32::from_str_radix(text.trim(), 8)
+        .ok()
+        .filter(|mode| *mode <= 0o777)
+}
+
+/// Reads an owner given as `uid:gid`.
+pub fn parse_owner(text: &str) -> Option<(u32, u32)> {
+    let (user, group) = text.trim().split_once(':')?;
+    Some((user.parse().ok()?, group.parse().ok()?))
+}
+
+/// Reads an optional value, noting a bad one in `ignored` and leaving it off.
+fn optional<T>(
+    text: Option<String>,
+    parse: impl Fn(&str) -> Option<T>,
+    problem: &str,
+    ignored: &mut Vec<String>,
+) -> Option<T> {
+    let text = text?;
+    let parsed = parse(&text);
+    if parsed.is_none() {
+        ignored.push(problem.to_string());
+    }
+    parsed
 }
 
 /// Reads a time such as `09:00`. Quotes around it are dropped, as a compose list item
@@ -142,10 +189,28 @@ impl Config {
         let daily_summary = read("DALSEGNO_DAILY_SUMMARY")
             .or(file.daily_summary)
             .map(|text| parse_summary_time(&text));
-        let ignored = match daily_summary {
+        let mut ignored = match daily_summary {
             Some(None) => vec![BAD_SUMMARY_TIME.to_string()],
             _ => Vec::new(),
         };
+        let plex_section = optional(
+            read("DALSEGNO_PLEX_SECTION").or(file.plex_section.map(|section| section.to_string())),
+            |text| text.trim().parse().ok(),
+            BAD_PLEX_SECTION,
+            &mut ignored,
+        );
+        let library_mode = optional(
+            read("DALSEGNO_LIBRARY_MODE").or(file.library_mode),
+            parse_mode,
+            BAD_LIBRARY_MODE,
+            &mut ignored,
+        );
+        let library_owner = optional(
+            read("DALSEGNO_LIBRARY_OWNER").or(file.library_owner),
+            parse_owner,
+            BAD_LIBRARY_OWNER,
+            &mut ignored,
+        );
         Ok(Self {
             data: data.ok_or(ConfigError::Missing("DALSEGNO_DATA"))?,
             library: read("DALSEGNO_LIBRARY").map(PathBuf::from).or(file.library),
@@ -162,11 +227,35 @@ impl Config {
             plex_token: read("DALSEGNO_PLEX_TOKEN")
                 .or(file.plex_token)
                 .map(Redacted::new),
+            plex_section,
+            library_mode: library_mode.unwrap_or(DEFAULT_LIBRARY_MODE),
+            library_owner,
         })
     }
 }
 
 impl Config {
+    /// Where exports go: the library with its owner and mode, and Plex when its URL, token and
+    /// section are all set. None without a library.
+    pub fn destination(&self) -> Option<Destination> {
+        let plex = match (&self.plex_url, &self.plex_token, self.plex_section) {
+            (Some(url), Some(token), Some(section)) => Some(PlexTarget {
+                url: url.clone(),
+                token: token.clone(),
+                section,
+            }),
+            _ => None,
+        };
+        Some(Destination {
+            library_root: self.library.clone()?,
+            ownership: Ownership {
+                mode: self.library_mode,
+                owner: self.library_owner,
+            },
+            plex,
+        })
+    }
+
     /// What the settings screen shows of the bootstrap values (D-24). Secrets and the cookie
     /// file show only whether they are set.
     pub fn bootstrap_view(&self) -> serde_json::Value {
@@ -186,6 +275,9 @@ impl Config {
             "public_url": self.public_url,
             "plex_url": self.plex_url,
             "plex_token": self.plex_token.is_some(),
+            "plex_section": self.plex_section,
+            "library_mode": format!("{:o}", self.library_mode),
+            "library_owner": self.library_owner.map(|(user, group)| format!("{user}:{group}")),
         })
     }
 }
@@ -194,6 +286,31 @@ impl Config {
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn exports_go_to_the_library_and_to_plex_only_when_it_is_fully_set() {
+        let none = Config::merge(file("data = \"/d\""), no_environment).unwrap();
+        let library = Config::merge(
+            file("data = \"/d\"\nlibrary = \"/l\"\nplex_url = \"http://plex.invalid\""),
+            no_environment,
+        )
+        .unwrap();
+        let plex = Config::merge(
+            file(
+                "data = \"/d\"\nlibrary = \"/l\"\nplex_url = \"http://plex.invalid\"\n\
+                 plex_token = \"t\"\nplex_section = 3",
+            ),
+            no_environment,
+        )
+        .unwrap();
+
+        assert!(none.destination().is_none());
+        let partial = library.destination().unwrap();
+        assert_eq!(partial.library_root, PathBuf::from("/l"));
+        assert_eq!(partial.ownership.mode, 0o640);
+        assert!(partial.plex.is_none());
+        assert_eq!(plex.destination().unwrap().plex.unwrap().section, 3);
+    }
 
     fn no_environment(_: &str) -> Option<String> {
         None
@@ -287,6 +404,81 @@ mod tests {
         )
         .unwrap_err();
         assert!(matches!(error, ConfigError::Invalid(_)));
+    }
+
+    #[test]
+    fn the_library_mode_defaults_to_640_and_owner_and_section_to_none() {
+        let config = Config::merge(file("data = \"/d\""), no_environment).unwrap();
+
+        assert_eq!(
+            (
+                config.library_mode,
+                config.library_owner,
+                config.plex_section
+            ),
+            (0o640, None, None)
+        );
+    }
+
+    #[test]
+    fn library_and_plex_settings_are_read_from_the_file_and_the_environment() {
+        let environment = |name: &str| match name {
+            "DALSEGNO_LIBRARY_MODE" => Some("664".to_string()),
+            "DALSEGNO_PLEX_SECTION" => Some("4".to_string()),
+            _ => None,
+        };
+
+        let config = Config::merge(
+            file("data = \"/d\"\nlibrary_mode = \"600\"\nlibrary_owner = \"1000:100\"\nplex_section = 2"),
+            environment,
+        )
+        .unwrap();
+
+        assert_eq!(
+            (
+                config.library_mode,
+                config.library_owner,
+                config.plex_section
+            ),
+            (0o664, Some((1000, 100)), Some(4))
+        );
+        assert_eq!(config.bootstrap_view()["library_mode"], "664");
+        assert_eq!(config.bootstrap_view()["library_owner"], "1000:100");
+    }
+
+    #[test]
+    fn bad_library_and_plex_settings_are_left_off_without_stopping() {
+        let environment = |name: &str| match name {
+            "DALSEGNO_LIBRARY_MODE" => Some("rw-r".to_string()),
+            "DALSEGNO_LIBRARY_OWNER" => Some("root".to_string()),
+            "DALSEGNO_PLEX_SECTION" => Some("music".to_string()),
+            _ => None,
+        };
+
+        let config = Config::merge(file("data = \"/d\""), environment).unwrap();
+
+        assert_eq!(
+            (
+                config.library_mode,
+                config.library_owner,
+                config.plex_section
+            ),
+            (0o640, None, None)
+        );
+        assert_eq!(
+            config.ignored,
+            [BAD_PLEX_SECTION, BAD_LIBRARY_MODE, BAD_LIBRARY_OWNER]
+        );
+    }
+
+    #[test]
+    fn modes_and_owners_are_parsed_strictly() {
+        assert_eq!(parse_mode("640"), Some(0o640));
+        assert_eq!(parse_mode("1777"), None);
+        assert_eq!(parse_mode("9"), None);
+        assert_eq!(parse_owner("1000:100"), Some((1000, 100)));
+        assert_eq!(parse_owner("1000"), None);
+        assert_eq!(parse_owner("a:b"), None);
     }
 
     #[test]

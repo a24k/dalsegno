@@ -2,6 +2,7 @@
   import Placeholder from './lib/Placeholder.svelte'
   import Change from './screens/Change.svelte'
   import ClipEditor from './screens/ClipEditor.svelte'
+  import ClipExport from './screens/ClipExport.svelte'
   import Dashboard from './screens/Dashboard.svelte'
   import Jobs from './screens/Jobs.svelte'
   import Settings from './screens/Settings.svelte'
@@ -77,6 +78,8 @@
       <Change />
     {:else if router.route.screen === 'clip-edit'}
       <ClipEditor />
+    {:else if router.route.screen === 'clip-export'}
+      <ClipExport />
     {:else if router.route.screen === 'jobs'}
       <Jobs />
     {:else if router.route.screen === 'settings'}

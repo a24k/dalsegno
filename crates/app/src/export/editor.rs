@@ -416,7 +416,7 @@ pub(crate) async fn prepare_with<E: Ensure>(
 }
 
 /// Fetches what is missing from the origin.
-struct Fetching<'a>(&'a Acquisition, &'a Library);
+pub(super) struct Fetching<'a>(pub(super) &'a Acquisition, pub(super) &'a Library);
 
 impl Ensure for Fetching<'_> {
     async fn ensure(
