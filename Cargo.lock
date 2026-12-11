@@ -395,7 +395,7 @@ dependencies = [
 
 [[package]]
 name = "dalsegno"
-version = "0.6.0-rc.7"
+version = "0.6.0-rc.8"
 dependencies = [
  "anyhow",
  "clap",
@@ -409,7 +409,7 @@ dependencies = [
 
 [[package]]
 name = "dalsegno-app"
-version = "0.6.0-rc.7"
+version = "0.6.0-rc.8"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -431,7 +431,7 @@ dependencies = [
 
 [[package]]
 name = "dalsegno-core"
-version = "0.6.0-rc.7"
+version = "0.6.0-rc.8"
 dependencies = [
  "dalsegno-test-support",
  "rayon",
@@ -446,7 +446,7 @@ dependencies = [
 
 [[package]]
 name = "dalsegno-e2e-seed"
-version = "0.6.0-rc.7"
+version = "0.6.0-rc.8"
 dependencies = [
  "anyhow",
  "dalsegno-app",
@@ -456,7 +456,7 @@ dependencies = [
 
 [[package]]
 name = "dalsegno-io"
-version = "0.6.0-rc.7"
+version = "0.6.0-rc.8"
 dependencies = [
  "dalsegno-core",
  "reqwest",
@@ -470,7 +470,7 @@ dependencies = [
 
 [[package]]
 name = "dalsegno-server"
-version = "0.6.0-rc.7"
+version = "0.6.0-rc.8"
 dependencies = [
  "anyhow",
  "axum",
@@ -491,7 +491,7 @@ dependencies = [
 
 [[package]]
 name = "dalsegno-store"
-version = "0.6.0-rc.7"
+version = "0.6.0-rc.8"
 dependencies = [
  "rusqlite",
  "tempfile",
@@ -500,7 +500,7 @@ dependencies = [
 
 [[package]]
 name = "dalsegno-test-support"
-version = "0.6.0-rc.7"
+version = "0.6.0-rc.8"
 
 [[package]]
 name = "deadpool"
