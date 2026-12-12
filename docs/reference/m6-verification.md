@@ -1,10 +1,8 @@
 # M6 verification
 
 Results for the exit criterion in [roadmap.md](../roadmap.md): the flows in the requirements'
-section 3 complete using only the UI. The run began on 0.6.0-rc.14 and ended on 0.6.0-rc.19,
+section 3 complete using only the UI. The run began on 0.6.0-rc.14 and ended on 0.6.0-rc.17,
 against the reference stream in production, from the Web UI alone (D-32).
-
-<!-- DRAFT: the figures below are filled in from the run. -->
 
 ## Results
 
@@ -12,7 +10,7 @@ against the reference stream in production, from the Web UI alone (D-32).
 | --- | --- |
 | 1. Routine: record, analyse, prefetch, notify | Ran on its own throughout; changes were posted, and the change screen opened from a post |
 | 2. Export an addition, from the notification to Plex | Done with change 19's new part, clip 5, from the first airing in the DVR to a playing Plex item |
-| 3. Export a full cycle | TODO |
+| 3. Export a full cycle | Done with the old version of change 19, clip 7: one period long, from a song boundary, to a playing Plex item |
 | 4. Investigate with the CLI | Not part of the UI criterion; the CLI goes through the same API (D-17) |
 | Each screen in Safari | Done, including preview playback in the boundary editor |
 
@@ -54,7 +52,26 @@ it was used for.
 
 ## Export a full cycle
 
-TODO: the cycle, the export job's time, the file's size and length, and what Plex showed.
+The old version of change 19 loops in about 12 hours. The first attempt, clip 6 on rc.14, was
+suggested from a point picked by timing, so both edges fell mid-song, and its edges were moved by
+eye to 12:03:06, 30 s more than the period. Its export filled the disk during the build and failed
+(#100). That run is what #95 and #100 came from.
+
+On rc.17 the attempt was made again:
+
+1. `Make clip` on the suggested whole cycle made clip 7, starting at a song boundary that the
+   change which made the old version had found.
+2. The boundary editor linked the edges one period apart. Moving the start moved the end with it,
+   and saving queued the `candidates` job, which remade both previews and measured the period
+   again from the new start: video 43356.325 s, from 12 agreeing edges.
+3. The Cycle section and the export screen put the cut at 12:02:36, within 0.01 s of the period,
+   so no confirmation was asked for.
+4. The export screen proposed the name from the date and minute the version went on air, and the
+   description "The whole loop as it ran from … JST, 12:02:36 long."
+5. `Export` fetched the fragments not yet stored and built the file in 53 min 24 s, moving the
+   folder into the library. Recording carried on throughout, with no fragment lost.
+6. Plex showed the item with its title, director, year, a length of 12 h 2 min, the description
+   and the stream's thumbnail as its poster, and played it: 1080p VP9 with AAC stereo.
 
 ## Safari
 
