@@ -2,6 +2,7 @@
 
 import {
   isActive,
+  type Edge,
   type EdgeReport,
   type Evidence,
   type Interval,
@@ -210,4 +211,17 @@ export function followDecision(hasFinishedJob: boolean, job: Job | null): Follow
     return 'ready'
   }
   return hasFinishedJob ? 'stalled' : 'following'
+}
+
+/** The notice after a save: what the candidates job now makes, if anything. */
+export function savedNotice(edges: readonly Edge[], isMeasuring: boolean): string {
+  const parts = [
+    edges.length === 0
+      ? null
+      : `making the preview and candidates of the ${edges.join(' and the ')} around the new time`,
+    isMeasuring ? 'measuring the period from the new start' : null,
+  ].filter((part) => part !== null)
+  return parts.length === 0
+    ? 'Saved.'
+    : `Saved. A job is ${parts.join(', and ')}. This takes a few minutes.`
 }

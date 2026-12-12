@@ -17,6 +17,7 @@
     clipId,
     edge,
     report,
+    isRemaking = false,
     saved,
     draft,
     linked = false,
@@ -26,6 +27,8 @@
     clipId: number
     edge: Edge
     report: EdgeReport | null
+    /** Whether a job is making this edge's preview around its saved time. */
+    isRemaking?: boolean
     saved: number | null
     draft: number | null
     /** Whether this edge follows the other one, a period away. */
@@ -99,7 +102,12 @@
 <section class="panel" aria-labelledby="{edge}-heading" onkeydown={key}>
   <h2 id="{edge}-heading">{heading}</h2>
   <div class="player">
-    {#if report === null}
+    {#if report === null && isRemaking}
+      <p>
+        Making the preview around {saved === null ? 'the new time' : `${saved.toFixed(3)} s`}. It
+        shows here when the job is done.
+      </p>
+    {:else if report === null}
       <p>No preview for this edge yet.</p>
     {:else}
       <!-- svelte-ignore a11y_media_has_caption -->

@@ -2,7 +2,7 @@
 // the edits not yet saved.
 
 import { cyclePeriod, lengthOff, linkedEdges } from '../../lib/cycle'
-import { followDecision } from '../../lib/editor'
+import { followDecision, savedNotice } from '../../lib/editor'
 import { api, ApiError, errorMessage } from '../../lib/api'
 import { onLive, onResync } from '../../lib/live.svelte'
 import { type Clip, type ClipCandidates, type Edge, type Job } from '../../lib/types'
@@ -41,6 +41,27 @@ export class ClipEditor {
   get finding(): Job | null {
     const job = this.candidates?.job ?? null
     return followDecision(this.hasFinishedJob, job) === 'following' ? job : null
+  }
+
+  /** The edges whose preview the running job is making. */
+  get remakingEdges(): Edge[] {
+    const candidates = this.candidates
+    if (this.finding === null || candidates === null) {
+      return []
+    }
+    return (['start', 'end'] as const).filter(
+      (edge) => candidates[edge] === null && candidates.clip[edge] !== null,
+    )
+  }
+
+  /** Whether the running job is measuring a cycle's period from its start. */
+  get isMeasuring(): boolean {
+    return this.finding !== null && this.clip?.kind === 'cycle' && this.candidates?.period === null
+  }
+
+  /** What a save set going, in words, for the notice after it. */
+  get savedNotice(): string {
+    return savedNotice(this.remakingEdges, this.isMeasuring)
   }
 
   /** Reads the candidates. A draft whose reports are missing queues the job and answers 202. */
