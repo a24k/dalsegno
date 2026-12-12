@@ -270,8 +270,13 @@ satisfy:
 Notification links use these routes, built from a configured public base URL.
 
 - **Version strip.** Two aligned bars on the time axis, colour-coded by region class, with
-  text labels so that colour is not the only signal. Selecting regions creates clips.
-- **Boundary editor.** Video preview, seek bar with black, silence and keyframe marks.
+  text labels so that colour is not the only signal. Selecting regions creates clips. Each bar
+  starts at a cycle start chosen by timing, so the page turns the old bar until the longest
+  region on both starts at the same place; a region that runs past its cycle's end goes on at
+  the bar's start as a dashed continuation, and a short changed region keeps a visible width.
+- **Boundary editor.** Video preview, seek bar with black, silence and keyframe marks, and the
+  frame under the pointer from the edge's thumbnail sprite. A candidate's `Use` also moves the
+  playhead there.
   Start snaps to keyframes; numeric entry is available; full keyboard operation.
 - **DVR clock.** Shows remaining time wherever export is possible (D-23).
 - **Preview.** H.264 clips of the boundary neighbourhood, so Safari can play them.

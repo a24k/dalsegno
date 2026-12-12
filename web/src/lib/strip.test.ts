@@ -1,11 +1,13 @@
 import { describe, expect, test } from 'vitest'
 import {
+  alignment,
   axisLength,
+  chipAnchor,
   boundaryLabel,
-  place,
   placePoint,
   regionLabel,
   regionName,
+  pieces,
   ticks,
 } from './strip'
 import type { Bar, BarRegion, Comparison } from './types'
@@ -41,30 +43,95 @@ describe('axisLength', () => {
   })
 })
 
-describe('place', () => {
-  test('puts a region by its distance from the bar start on the shared axis', () => {
-    const placement = place(NEW_BAR, NEW_BAR.regions[1], 3_600)
+describe('pieces on a shared axis', () => {
+  test('puts a region by its distance from the bar start, on the longer period', () => {
+    const [, piece] = pieces(NEW_BAR, 3_600, 0)
 
-    expect(placement.left).toBeCloseTo(25)
-    expect(placement.width).toBeCloseTo(750 / 36)
-  })
-
-  test('keeps a region inside the axis', () => {
-    const wide = region(9, 'new', 10_000, 20_000)
-
-    const placement = place(NEW_BAR, wide, 1_800)
-
-    expect(placement).toEqual({ left: 0, width: 100 })
+    expect(piece.left).toBeCloseTo(25)
+    expect(piece.width).toBeCloseTo(750 / 36)
   })
 
   test('puts nothing anywhere on an empty axis', () => {
-    expect(place(NEW_BAR, NEW_BAR.regions[0], 0)).toEqual({ left: 0, width: 0 })
+    expect(pieces(NEW_BAR, 0, 0)[0]).toMatchObject({ left: 0, width: 0 })
   })
 })
 
 describe('placePoint', () => {
   test('puts a video boundary by its distance from the bar start', () => {
     expect(placePoint(NEW_BAR, 10_450, 1_800)).toBeCloseTo(25)
+  })
+})
+
+describe('alignment', () => {
+  // The same 600 s piece sits 100 s into the new cycle and 700 s into the old one.
+  const fresh: Bar = {
+    version_id: 2,
+    start: 50_000,
+    period: 1_000,
+    regions: [region(7, 'existing', 50_100, 50_700), region(8, 'new', 50_700, 50_720)],
+  }
+  const old: Bar = {
+    version_id: 1,
+    start: 40_000,
+    period: 1_000,
+    regions: [region(9, 'existing', 40_000, 40_050), region(7, 'existing', 40_700, 41_300)],
+  }
+
+  test('turns the old bar so the longest shared region starts where it does on the new', () => {
+    expect(alignment(old, fresh)).toBe(-600)
+  })
+
+  test('leaves a bar alone when nothing is shared', () => {
+    expect(alignment(old, { ...fresh, regions: [region(8, 'new', 50_700, 50_720)] })).toBe(0)
+  })
+})
+
+describe('pieces', () => {
+  const bar: Bar = {
+    version_id: 1,
+    start: 0,
+    period: 1_000,
+    regions: [region(1, 'existing', 100, 400), region(2, 'existing', 900, 1_200)],
+  }
+
+  test('places a region that stays inside the cycle as one block', () => {
+    expect(pieces(bar, 1_000, 0)[0]).toEqual({
+      index: 0,
+      region: bar.regions[0],
+      left: 10,
+      width: 30,
+      isContinuation: false,
+    })
+  })
+
+  test('goes on at the start with what runs past the end, the longer part labelled', () => {
+    const wrapped = pieces(bar, 1_000, 0).filter((piece) => piece.index === 1)
+
+    expect(wrapped).toEqual([
+      { index: 1, region: bar.regions[1], left: 90, width: 10, isContinuation: true },
+      { index: 1, region: bar.regions[1], left: 0, width: 20, isContinuation: false },
+    ])
+  })
+
+  test('turns the regions by the alignment first', () => {
+    const turned = pieces(bar, 1_000, -100)
+
+    expect(turned.map((piece) => [piece.index, piece.left, piece.width])).toEqual([
+      [0, 0, 30],
+      [1, 80, 20],
+      [1, 0, 10],
+    ])
+    expect(turned.map((piece) => piece.isContinuation)).toEqual([false, false, true])
+  })
+})
+
+describe('chipAnchor', () => {
+  test('starts the chip at a block in the left half of the bar', () => {
+    expect(chipAnchor({ left: 0.5, width: 1 })).toEqual({ left: 0.5, align: 'start' })
+  })
+
+  test('ends the chip at a block in the right half of the bar', () => {
+    expect(chipAnchor({ left: 97, width: 2 })).toEqual({ left: 99, align: 'end' })
   })
 })
 
