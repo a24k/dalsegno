@@ -53,7 +53,7 @@ export function dvrText(region: Region): string {
 }
 
 const REASONS: Record<Unplaced, string> = {
-  reshaped: 'A later change cut into it or removed a part of it, so make it by hand',
+  reshaped: 'A later change removed its start or its end, so make it by hand',
   other_stream: 'The version on air is on another stream',
   not_followed: 'The stream has not been followed, so nothing says where it is now',
   no_new_version: 'The change made no new version',
@@ -62,6 +62,23 @@ const REASONS: Record<Unplaced, string> = {
 /** Why a new part has no place in the latest cycle. */
 export function unplacedText(reason: Unplaced): string {
   return REASONS[reason]
+}
+
+/**
+ * What to say when a later change put something inside a part or took something out, with how
+ * much longer or shorter it is now; nothing when it came through whole.
+ */
+export function changedInsideText(region: Region): string | null {
+  const latest = region.latest
+  if (latest?.state !== 'placed' || !latest.changed_inside) {
+    return null
+  }
+  const difference = latest.end - latest.start - (region.end - region.start)
+  const sign = difference < 0 ? '−' : '+'
+  return (
+    `A later change altered its inside (${sign}${Math.abs(difference).toFixed(1)} s), ` +
+    'so check the clip in the boundary editor'
+  )
 }
 
 /** The body of `POST /clips` for a new part cut from the latest cycle. */

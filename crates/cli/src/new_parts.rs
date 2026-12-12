@@ -38,7 +38,7 @@ fn dvr_text(region: &Value) -> &'static str {
 
 fn reason_text(reason: Option<&str>) -> &'static str {
     match reason {
-        Some("reshaped") => "a later change cut into it or removed a part of it",
+        Some("reshaped") => "a later change removed its start or its end",
         Some("other_stream") => "the version on air is on another stream",
         Some("not_followed") => "the stream has not been followed",
         Some("no_new_version") => "the change made no new version",
@@ -46,10 +46,21 @@ fn reason_text(reason: Option<&str>) -> &'static str {
     }
 }
 
-fn latest_text(latest: &Value) -> String {
+fn latest_text(region: &Value) -> String {
+    let latest = &region["latest"];
     if latest["state"] == "placed" {
+        let changed = if latest["changed_inside"].as_bool().unwrap_or(false) {
+            let first = number(region, "end") - number(region, "start");
+            let now = number(latest, "end") - number(latest, "start");
+            format!(
+                "; a later change altered its inside, {:+.1} s long",
+                now - first
+            )
+        } else {
+            String::new()
+        };
         format!(
-            "latest cycle {:.1}..{:.1} s (version {})",
+            "latest cycle {:.1}..{:.1} s (version {}){changed}",
             number(latest, "start"),
             number(latest, "end"),
             latest["version"],
@@ -74,7 +85,7 @@ pub(crate) fn new_parts_text(detail: &Value) -> String {
                 number(region, "end"),
                 video_text(region),
                 dvr_text(region),
-                latest_text(&region["latest"]),
+                latest_text(region),
             )
         })
         .collect();
@@ -111,10 +122,15 @@ mod tests {
             { "id": 1, "class": "existing", "start": 0.0, "end": 100.0 },
             { "id": 2, "class": "new", "start": 100.0, "end": 160.0, "video": "stored",
               "first_airing_in_dvr": true,
-              "latest": { "state": "placed", "start": 9100.0, "end": 9160.0, "version": 4 } },
+              "latest": { "state": "placed", "start": 9100.0, "end": 9160.0, "version": 4,
+                          "changed_inside": false } },
             { "id": 3, "class": "new", "start": 200.0, "end": 260.0, "video": "missing",
               "first_airing_in_dvr": false,
               "latest": { "state": "unplaced", "reason": "reshaped" } },
+            { "id": 4, "class": "new", "start": 300.0, "end": 400.0, "video": "partial",
+              "first_airing_in_dvr": null,
+              "latest": { "state": "placed", "start": 9300.0, "end": 9395.9, "version": 4,
+                          "changed_inside": true } },
         ]})
     }
 
@@ -126,7 +142,10 @@ mod tests {
              \x20 region 2  100.0..160.0 s  video stored, first airing in the DVR\n\
              \x20   latest cycle 9100.0..9160.0 s (version 4)\n\
              \x20 region 3  200.0..260.0 s  video not stored, first airing out of the DVR\n\
-             \x20   not in the latest cycle: a later change cut into it or removed a part of it\n"
+             \x20   not in the latest cycle: a later change removed its start or its end\n\
+             \x20 region 4  300.0..400.0 s  video partly stored, first airing not dated\n\
+             \x20   latest cycle 9300.0..9395.9 s (version 4); a later change altered its inside, \
+             -4.1 s long\n"
         );
     }
 
@@ -143,7 +162,7 @@ mod tests {
     #[test]
     fn a_part_with_no_place_or_not_new_is_refused() {
         let reshaped = latest_span(&detail(), 3).unwrap_err().to_string();
-        assert!(reshaped.contains("cut into it"), "{reshaped}");
+        assert!(reshaped.contains("removed its start"), "{reshaped}");
         assert!(latest_span(&detail(), 1).is_err());
     }
 }

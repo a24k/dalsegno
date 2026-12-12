@@ -76,10 +76,12 @@ M7.
 chosen from the change. Each `new` region also says how much of its first airing is stored as
 video (`video`: `stored`, `partial` or `missing`), whether that airing is still in the DVR
 (`first_airing_in_dvr`, `null` before the stream is followed), and where it lies in the latest
-whole cycle of the version on air (`latest`): `{"state": "placed", "start", "end", "version"}`,
-carried through each later change's matched regions, or `{"state": "unplaced", "reason"}` with
-`reshaped` (a later change cut into it or removed a part), `other_stream`, `not_followed` or
-`no_new_version`. `GET /changes/{id}/diff` gives two bars, `old` and `new`, each from the
+whole cycle of the version on air (`latest`): `{"state": "placed", "start", "end", "version",
+"changed_inside"}`, each edge carried through each later change's matched regions (an edge in a
+silence goes with the nearest match, and a stretch may wrap the later held cycle), with
+`changed_inside` set when a later change put something inside or took something out; or
+`{"state": "unplaced", "reason"}` with `reshaped` (a later change removed its start or end),
+`other_stream`, `not_followed` or `no_new_version`. Regions also carry `match_version`. `GET /changes/{id}/diff` gives two bars, `old` and `new`, each from the
 start of its cycle with its `period`, the regions in each with their IDs and the
 `video_boundaries` that fall inside them, and the self-`checks`; a provisional change has no
 `new` bar. `POST /changes/{id}/dismiss` closes a provisional or confirmed change, answers with

@@ -3,6 +3,7 @@
   import type { Feedback } from '../../lib/feedback.svelte'
   import { clock } from '../../lib/format'
   import {
+    changedInsideText,
     dvrText,
     isFirstAiringGone,
     latestClipBody,
@@ -57,10 +58,14 @@
                 The first airing can no longer be cut, so make the clip from the latest cycle.
               </p>
             {/if}
+            {@const altered = changedInsideText(part)}
             <p>
               Still on air: latest cycle at stream time {latest.start.toFixed(1)} s to
               {latest.end.toFixed(1)} s, with no deadline.
             </p>
+            {#if altered}
+              <p role="note">{altered}.</p>
+            {/if}
             <button type="button" onclick={() => makeLatest(latest)}>
               Make clip from the latest cycle
             </button>
