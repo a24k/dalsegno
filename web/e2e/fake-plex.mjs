@@ -1,7 +1,8 @@
-// A stand-in for Plex in the end-to-end tests: it accepts a scan of one section, and lists every
-// mp4 in the library as that section's files, which is all `dalsegno` asks of Plex.
+// A stand-in for Plex in the end-to-end tests: it accepts a scan of one section, and lists the
+// mp4s in the library as that section's files, which is all `dalsegno` asks of Plex. Like a
+// library on Plex's NFO agent, it lists an mp4 only with its `.nfo` beside it.
 
-import { readdirSync } from 'node:fs'
+import { existsSync, readdirSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 
@@ -10,6 +11,7 @@ function mp4Files(directory) {
     .filter((entry) => entry.isFile() && entry.name.endsWith('.mp4'))
     .filter((entry) => !join(entry.parentPath, entry.name).includes('/.dalsegno-tmp/'))
     .map((entry) => join(entry.parentPath, entry.name))
+    .filter((file) => existsSync(file.replace(/\.mp4$/, '.nfo')))
 }
 
 function answer(response, status, body) {

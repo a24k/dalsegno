@@ -16,6 +16,8 @@ const RETURN_LEAD_SECONDS: f64 = 0.1;
 /// A silence ending this close to the end of the audio ran off it, in seconds. Audio and video
 /// end tens of milliseconds apart.
 const END_OF_AUDIO_MARGIN_SECONDS: f64 = 0.25;
+/// Ends closer than this are one place, in seconds: well under a frame.
+const SAME_END_SECONDS: f64 = 0.001;
 
 /// A stretch of a detector's output.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -31,6 +33,13 @@ impl Interval {
         let start = self.start.max(other.start);
         let end = self.end.min(other.end);
         (start < end).then_some(Self { start, end })
+    }
+
+    fn span(&self, other: &Self) -> Self {
+        Self {
+            start: self.start.min(other.start),
+            end: self.end.max(other.end),
+        }
     }
 }
 
@@ -152,13 +161,32 @@ fn ranked(black: &[Interval], silence: &[Interval]) -> Vec<(Interval, Evidence)>
     all
 }
 
-/// Offers the keyframes inside each stretch, or the last one just before it.
+/// Keeps the first of the candidates that `is_same` joins, which ranks highest, and lets `join`
+/// fold the later ones into it.
+fn merged<T: Copy>(
+    candidates: impl IntoIterator<Item = T>,
+    is_same: impl Fn(&T, &T) -> bool,
+    join: impl Fn(T, T) -> T,
+) -> Vec<T> {
+    let mut kept: Vec<T> = Vec::new();
+    for candidate in candidates {
+        match kept.iter_mut().find(|other| is_same(other, &candidate)) {
+            Some(other) => *other = join(*other, candidate),
+            None => kept.push(candidate),
+        }
+    }
+    kept
+}
+
+/// Offers the keyframes inside each stretch, or the last one just before it. A keyframe that
+/// several stretches lead to is offered once, with the strongest evidence and the span of all
+/// of them, as a long quiet stretch is often reported as many short ones.
 pub fn start_candidates(
     black: &[Interval],
     silence: &[Interval],
     keyframes: &[Keyframe],
 ) -> Vec<StartCandidate> {
-    ranked(black, silence)
+    let all = ranked(black, silence)
         .into_iter()
         .flat_map(|(interval, evidence)| {
             let inside: Vec<Keyframe> = keyframes
@@ -185,8 +213,15 @@ pub fn start_candidates(
                 evidence,
                 interval,
             })
-        })
-        .collect()
+        });
+    merged(
+        all,
+        |a, b| a.keyframe.sq == b.keyframe.sq,
+        |kept, other| StartCandidate {
+            interval: kept.interval.span(&other.interval),
+            ..kept
+        },
+    )
 }
 
 /// Offers both edges of each silence, as only a person can tell whether what stays on screen in
@@ -196,7 +231,7 @@ pub fn end_candidates(
     silence: &[Interval],
     end_of_audio: f64,
 ) -> Vec<EndCandidate> {
-    let mut candidates: Vec<EndCandidate> = silence
+    let mut all: Vec<EndCandidate> = silence
         .iter()
         .flat_map(|interval| {
             let evidence = if black.iter().any(|b| b.overlap(interval).is_some()) {
@@ -218,8 +253,12 @@ pub fn end_candidates(
             std::iter::once(stops).chain(returns)
         })
         .collect();
-    candidates.sort_by(|a, b| a.evidence.cmp(&b.evidence).then(a.time.total_cmp(&b.time)));
-    candidates
+    all.sort_by(|a, b| a.evidence.cmp(&b.evidence).then(a.time.total_cmp(&b.time)));
+    merged(
+        all,
+        |a, b| (a.time - b.time).abs() < SAME_END_SECONDS,
+        |kept, _| kept,
+    )
 }
 
 /// The period from black at a boundary and one cycle later.
@@ -344,6 +383,63 @@ mod tests {
         let candidates = start_candidates(&[interval(16.0, 17.0)], &[], &keyframes());
 
         assert_eq!(candidates[0].keyframe.sq, 103);
+    }
+
+    /// A long quiet stretch that the detectors report as many short pieces, all before one
+    /// keyframe.
+    fn quiet_stretch() -> (Vec<Interval>, Vec<Interval>) {
+        let black = (0..14)
+            .map(|index| interval(16.0 + 0.2 * f64::from(index), 16.1 + 0.2 * f64::from(index)))
+            .collect();
+        let silence = vec![interval(16.05, 16.15), interval(17.0, 18.5)];
+        (black, silence)
+    }
+
+    #[test]
+    fn a_keyframe_shared_by_many_short_stretches_is_offered_once() {
+        let (black, silence) = quiet_stretch();
+
+        let candidates = start_candidates(&black, &silence, &keyframes());
+
+        let frames: Vec<u64> = candidates.iter().map(|c| c.keyframe.sq).collect();
+        assert_eq!(frames, [103]);
+    }
+
+    #[test]
+    fn a_merged_start_keeps_the_strongest_evidence_and_the_whole_span() {
+        let (black, silence) = quiet_stretch();
+
+        let candidates = start_candidates(&black, &silence, &keyframes());
+
+        let last_black = black.last().unwrap().end;
+        assert_eq!(candidates[0].evidence, Evidence::Both);
+        assert_eq!(candidates[0].interval, interval(16.05, last_black));
+    }
+
+    #[test]
+    fn starts_on_different_keyframes_stay_apart() {
+        let black = [interval(9.0, 11.0), interval(14.0, 16.0)];
+
+        let candidates = start_candidates(&black, &[], &keyframes());
+
+        let frames: Vec<u64> = candidates.iter().map(|c| c.keyframe.sq).collect();
+        assert_eq!(frames, [102, 103]);
+    }
+
+    #[test]
+    fn ends_at_the_same_time_are_offered_once_with_the_strongest_evidence() {
+        let silence = [interval(10.0, 11.0), interval(10.0, 10.15)];
+        let black = [interval(10.2, 10.4)];
+
+        let candidates = end_candidates(&black, &silence, 60.0);
+
+        let stops: Vec<&EndCandidate> = candidates
+            .iter()
+            .filter(|c| c.edge == EndEdge::SoundStops)
+            .collect();
+        assert_eq!(stops.len(), 1);
+        assert_eq!(stops[0].evidence, Evidence::Both);
+        assert_eq!(candidates.len(), 3);
     }
 
     #[test]

@@ -484,7 +484,9 @@ async fn build_draft<E: Ensure>(
         },
         ..clip
     };
-    let report = assembler.build(&clip, range, tags).await?;
+    let report = assembler
+        .build(&clip, range, tags, plan.cut.named_at)
+        .await?;
     progress(BUILT);
     let boundaries = confirmed_boundaries(library, &status, plan.start)?;
     let output_path = report.folder.to_string_lossy().to_string();

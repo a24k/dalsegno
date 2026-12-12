@@ -4,6 +4,7 @@ mod assembly;
 mod boundary;
 mod info;
 mod naming;
+mod nfo;
 
 pub use assembly::{CutError, FragmentRange, Piece, check_air_time, plan_cut};
 pub use boundary::{
@@ -15,3 +16,4 @@ pub use naming::{
     DEFAULT_SUFFIX, DEFAULT_TEMPLATE, ExportKind, ExportName, JstTime, NameError, NameParts,
     check_output_dir, check_template, given_name, render_name,
 };
+pub use nfo::{NfoParts, render_nfo};

@@ -236,15 +236,18 @@ async fn an_export_leaves_a_complete_folder() {
     assert_eq!(report.name, NAME);
     assert!((report.duration - 6.0).abs() < 0.11);
     let file = |suffix: &str| report.folder.join(format!("{NAME}{suffix}"));
-    for suffix in [".mp4", ".jpg", "-fanart.jpg", ".info.json"] {
+    for suffix in [".mp4", ".jpg", "-fanart.jpg", ".info.json", ".nfo"] {
         assert!(file(suffix).exists(), "{suffix}");
     }
     assert_eq!(
         fs::read(file(".jpg")).unwrap(),
         fs::read(file("-fanart.jpg")).unwrap()
     );
+    let nfo = fs::read_to_string(file(".nfo")).unwrap();
+    assert!(nfo.contains("<runtime>1</runtime>"), "{nfo}");
+    assert!(nfo.contains("<uniqueid type=\"dalsegno\""), "{nfo}");
     let names: Vec<_> = fs::read_dir(&report.folder).unwrap().collect();
-    assert_eq!(names.len(), 4);
+    assert_eq!(names.len(), 5);
 }
 
 #[tokio::test]

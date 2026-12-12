@@ -103,12 +103,18 @@ The container is mp4 rather than mkv because Plex does not read embedded metadat
 ├── <name>.mp4
 ├── <name>.jpg           poster
 ├── <name>-fanart.jpg    copy of the poster
-└── <name>.info.json     sanitised, not read by Plex
+├── <name>.info.json     sanitised, not read by Plex
+└── <name>.nfo           Kodi movie NFO, read by Plex's NFO agent
 ```
 
 - Cycle poster: yt-dlp thumbnail, converted to jpg.
 - Addition poster: one frame, default 60–120 s from the start, selectable in the UI.
 - `info.json`: built from an allowlist, so unknown new yt-dlp keys cannot leak.
+- `.nfo`: Plex reads the mp4's tags only when it first adds the item, so the library uses the
+  NFO agent. `title` is the `title` tag, `sorttitle` is `<premiered> <title>`, `premiered` and
+  `year` are the JST date of the moment the name refers to, `plot` is the `description` tag,
+  `director` the `artist` tag, `runtime` the length in whole minutes (at least 1), and
+  `uniqueid` (`type="dalsegno"`) is `<video id>-<first fragment>`. Empty values are left out.
 
 ## Transfer
 
