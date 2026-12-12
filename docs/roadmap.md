@@ -11,6 +11,8 @@ flowchart LR
   M0[M0 Scaffold and spikes] --> M1[M1 Acquisition] --> M2[M2 Features and DB]
   M2 --> M3[M3 Analysis] --> M4[M4 CLI cutting] --> M5[M5 Service] --> M6[M6 Web UI]
   M3 --> M7[M7 Accuracy]
+  M6 --> M8[M8 Release readiness]
+  M7 --> M8
 ```
 
 ## M0 Scaffold and spikes
@@ -95,6 +97,17 @@ known-material masking and full-history matching, richer features, sub-second bo
 May run alongside M5 and M6 after M3.
 
 **Exit:** each replacement beats the recorded baseline, and defaults come from evaluation.
+
+## M8 Release readiness
+
+What v1 needs beyond features: a security review of the whole service and a hardened image,
+audited dependencies on both sides, CI that runs only what a change needs, a configurable time
+zone, visible disk usage and its trend, a stated compatibility promise, operator documentation,
+and a logo. Schema changes wanted before v1, such as a program's audio language, land here too.
+Runs after M6, alongside M7.
+
+**Exit:** M7 is done, every M8 issue is closed, and a `v1.0.0-rc.N` runs on the homelab without
+trouble before v1.0.0 is tagged.
 
 ## Risks
 
