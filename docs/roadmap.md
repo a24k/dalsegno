@@ -84,6 +84,8 @@ Results are in [reference/m5-verification.md](reference/m5-verification.md).
 Dashboard, streams, change detail, boundary editor, export, jobs, settings. Playwright
 end-to-end tests for the critical flow.
 
+Results are in [reference/m6-verification.md](reference/m6-verification.md).
+
 **Exit:** the flows in the requirements' section 3 complete using only the UI.
 
 ## M7 Analysis accuracy
