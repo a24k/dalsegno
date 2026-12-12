@@ -7,6 +7,7 @@ import {
   type Interval,
   type Job,
   type Keyframe,
+  type SpriteLayout,
 } from './types'
 
 /** Seconds the arrow keys move the playhead, and with Shift. */
@@ -99,6 +100,24 @@ export function windowTicks(window: Interval): WindowTick[] {
 function minutesAndSeconds(seconds: number): string {
   const minutes = Math.floor(seconds / 60)
   return `${minutes}:${String(Math.round(seconds % 60)).padStart(2, '0')}`
+}
+
+/** Where a thumbnail sits in its sprite, in pixels, and the time it shows. */
+export interface Tile {
+  x: number
+  y: number
+  time: number
+}
+
+/** The thumbnail at or before a stream time, kept to the tiles the sprite has. */
+export function tileAt(layout: SpriteLayout, time: number): Tile {
+  const last = Math.max(0, layout.count - 1)
+  const index = Math.min(last, Math.max(0, Math.floor((time - layout.start) / layout.interval)))
+  return {
+    x: (index % layout.columns) * layout.tile_width,
+    y: Math.floor(index / layout.columns) * layout.tile_height,
+    time: layout.start + index * layout.interval,
+  }
 }
 
 /** The stream time under a click at `ratio` (0 to 1) of the track. */

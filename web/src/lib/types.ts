@@ -251,6 +251,19 @@ export interface EdgeReport {
   starts: StartCandidate[]
   ends: EndCandidate[]
   relaxed: boolean
+  /** How the thumbnails sit in the sheet image; absent or null for a report made before it. */
+  sprite?: SpriteLayout | null
+}
+
+/** Tile `i` of an edge's sprite shows the video at `start + i * interval`, row by row. */
+export interface SpriteLayout {
+  start: number
+  interval: number
+  count: number
+  columns: number
+  rows: number
+  tile_width: number
+  tile_height: number
 }
 
 /** The period of a cycle clip as measured from black at its start. */

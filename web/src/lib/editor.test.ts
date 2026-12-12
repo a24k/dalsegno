@@ -9,6 +9,7 @@ import {
   previousKeyframe,
   snapToKeyframe,
   span,
+  tileAt,
   timeAtRatio,
   timecode,
   toStreamTime,
@@ -112,6 +113,29 @@ describe('windowTicks', () => {
       100,
     ])
     expect(windowTicks({ start: 10, end: 10 })).toEqual([])
+  })
+})
+
+describe('tileAt', () => {
+  const layout = {
+    start: 100,
+    interval: 0.5,
+    count: 25,
+    columns: 10,
+    rows: 3,
+    tile_width: 160,
+    tile_height: 90,
+  }
+
+  test('finds the tile at or before a time, row by row', () => {
+    expect(tileAt(layout, 100)).toEqual({ x: 0, y: 0, time: 100 })
+    expect(tileAt(layout, 100.4)).toEqual({ x: 0, y: 0, time: 100 })
+    expect(tileAt(layout, 105.7)).toEqual({ x: 160, y: 90, time: 105.5 })
+  })
+
+  test('keeps to the tiles there are', () => {
+    expect(tileAt(layout, 90)).toEqual({ x: 0, y: 0, time: 100 })
+    expect(tileAt(layout, 200)).toEqual({ x: 640, y: 180, time: 112 })
   })
 })
 

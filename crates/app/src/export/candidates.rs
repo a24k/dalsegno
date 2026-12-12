@@ -230,7 +230,9 @@ where
     let place = neighbourhood(library, &row, time, &Using(ensure)).await?;
     let found = examine(tools, &place).await?;
     let contact_sheet = place.video.with_file_name("sheet.jpg");
-    tools.contact_sheet(&place.video, &contact_sheet).await?;
+    if let Some(layout) = dalsegno_core::export::sprite_layout(place.video_start(), place.end()) {
+        tools.sprite(&place.video, &contact_sheet, &layout).await?;
+    }
     Ok(CandidateReport {
         around: time,
         starts: found.starts,

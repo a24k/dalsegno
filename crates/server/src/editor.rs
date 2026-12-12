@@ -1,5 +1,5 @@
-//! The boundary editor's data: candidates, a preview to play and a contact sheet for each edge
-//! of a draft clip (FR-E2, FR-E4).
+//! The boundary editor's data: candidates, a preview to play and a thumbnail sprite for each
+//! edge of a draft clip (FR-E2, FR-E4).
 
 use crate::api::{ApiError, ApiState, Envelope, job_json, ok};
 use crate::changes::clip_json;
@@ -119,7 +119,7 @@ pub(crate) async fn clip_preview(
     Ok(response)
 }
 
-/// Serves an edge's contact sheet.
+/// Serves an edge's thumbnail sprite.
 pub(crate) async fn clip_sheet(
     State(state): State<ApiState>,
     Path(id): Path<i64>,
@@ -136,7 +136,7 @@ mod tests {
     use axum::body::{Body, to_bytes};
     use axum::http::{Request, StatusCode, header};
     use axum::response::Response;
-    use dalsegno_app::export::{Edge, EdgeReport, Window};
+    use dalsegno_app::export::{Edge, EdgeReport, Window, sprite_layout};
     use dalsegno_app::fetch::lock;
     use serde_json::Value;
     use std::fs;
@@ -194,6 +194,7 @@ mod tests {
             starts: Vec::new(),
             ends: Vec::new(),
             relaxed: false,
+            sprite: sprite_layout(1_000.0, 1_040.0),
         };
         fs::write(
             directory.join("report.json"),

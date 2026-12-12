@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { placement, span, timeAtRatio, windowTicks } from '../../lib/editor'
+  import { placement, span, tileAt, timeAtRatio, timecode, windowTicks } from '../../lib/editor'
   import type { EdgeReport } from '../../lib/types'
 
   let {
@@ -7,6 +7,7 @@
     edgeTime,
     playhead,
     label,
+    sheet,
     seek,
     set,
   }: {
@@ -15,19 +16,32 @@
     /** The stream time of the video's position. */
     playhead: number
     label: string
+    /** The URL of the edge's thumbnail sprite. */
+    sheet: string
     seek: (time: number) => void
     set: () => void
   } = $props()
 
-  let track = $state<HTMLElement | null>(null)
+  /** The tip's padding and border on each side, in pixels, to keep it inside the panel. */
+  const TIP_FRAME = 6
 
-  function click(event: MouseEvent): void {
+  let track = $state<HTMLElement | null>(null)
+  /** The stream time under the pointer, while it is over the bar. */
+  let hovered = $state<number | null>(null)
+  let isFocused = $state(false)
+
+  function timeAt(event: MouseEvent): number | null {
     if (!track) {
-      return
+      return null
     }
     const box = track.getBoundingClientRect()
-    if (box.width > 0) {
-      seek(timeAtRatio(report.window, (event.clientX - box.left) / box.width))
+    return box.width > 0 ? timeAtRatio(report.window, (event.clientX - box.left) / box.width) : null
+  }
+
+  function click(event: MouseEvent): void {
+    const time = timeAt(event)
+    if (time !== null) {
+      seek(time)
     }
   }
 
@@ -41,59 +55,85 @@
   let edgeAt = $derived(edgeTime === null ? null : placement(report.window, edgeTime))
   let playheadAt = $derived(placement(report.window, playhead))
   let marks = $derived(windowTicks(report.window))
+  // The thumbnail follows the pointer, or the playhead while the keys move it.
+  let tipTime = $derived(hovered ?? (isFocused ? playhead : null))
+  let tile = $derived(report.sprite && tipTime !== null ? tileAt(report.sprite, tipTime) : null)
+  let tipAt = $derived(tipTime === null ? null : placement(report.window, tipTime))
 </script>
 
-<!-- The time axis, counted from the window start like the times in the panel. -->
-<div class="axis" aria-hidden="true">
-  {#each marks as mark (mark.left)}
-    <span class="mark" style="left: {mark.left}%" data-label={mark.label ?? undefined}>
-      {#if mark.label}<span>{mark.label}</span>{/if}
-    </span>
-  {/each}
-</div>
-<!-- Three lanes, black over silence over keyframes, under the clip edge and the playhead. -->
-<div
-  class="seek"
-  bind:this={track}
-  role="slider"
-  tabindex="0"
-  aria-label={label}
-  aria-valuemin={report.window.start}
-  aria-valuemax={report.window.end}
-  aria-valuenow={playhead}
-  aria-valuetext="{playhead.toFixed(1)} s"
-  onclick={click}
-  onkeydown={key}
->
-  <div class="lane lane-black">
-    {#each report.black as interval, index (index)}
-      {@const box = span(report.window, interval)}
-      {#if box}
-        <span class="black" style="left: {box.left}%; width: {box.width}%"></span>
-      {/if}
+<div class="bar">
+  <!-- The time axis, counted from the window start like the times in the panel. -->
+  <div class="axis" aria-hidden="true">
+    {#each marks as mark (mark.left)}
+      <span class="mark" style="left: {mark.left}%" data-label={mark.label ?? undefined}>
+        {#if mark.label}<span>{mark.label}</span>{/if}
+      </span>
     {/each}
   </div>
-  <div class="lane lane-silence">
-    {#each report.silence as interval, index (index)}
-      {@const box = span(report.window, interval)}
-      {#if box}
-        <span class="silence" style="left: {box.left}%; width: {box.width}%"></span>
-      {/if}
-    {/each}
+  <!-- Three lanes, black over silence over keyframes, under the clip edge and the playhead. -->
+  <div
+    class="seek"
+    bind:this={track}
+    role="slider"
+    tabindex="0"
+    aria-label={label}
+    aria-valuemin={report.window.start}
+    aria-valuemax={report.window.end}
+    aria-valuenow={playhead}
+    aria-valuetext="{playhead.toFixed(1)} s"
+    onclick={click}
+    onkeydown={key}
+    onpointermove={(event) => (hovered = timeAt(event))}
+    onpointerleave={() => (hovered = null)}
+    onfocus={() => (isFocused = true)}
+    onblur={() => (isFocused = false)}
+  >
+    <div class="lane lane-black">
+      {#each report.black as interval, index (index)}
+        {@const box = span(report.window, interval)}
+        {#if box}
+          <span class="black" style="left: {box.left}%; width: {box.width}%"></span>
+        {/if}
+      {/each}
+    </div>
+    <div class="lane lane-silence">
+      {#each report.silence as interval, index (index)}
+        {@const box = span(report.window, interval)}
+        {#if box}
+          <span class="silence" style="left: {box.left}%; width: {box.width}%"></span>
+        {/if}
+      {/each}
+    </div>
+    <div class="lane lane-keys">
+      {#each report.keyframes as keyframe (keyframe.sq)}
+        {@const at = placement(report.window, keyframe.time)}
+        {#if at !== null}
+          <span class="tick" style="left: {at}%"></span>
+        {/if}
+      {/each}
+    </div>
+    {#if edgeAt !== null}
+      <span class="edge" style="left: {edgeAt}%"></span>
+    {/if}
+    {#if playheadAt !== null}
+      <span class="playhead" style="left: {playheadAt}%"></span>
+    {/if}
   </div>
-  <div class="lane lane-keys">
-    {#each report.keyframes as keyframe (keyframe.sq)}
-      {@const at = placement(report.window, keyframe.time)}
-      {#if at !== null}
-        <span class="tick" style="left: {at}%"></span>
-      {/if}
-    {/each}
-  </div>
-  {#if edgeAt !== null}
-    <span class="edge" style="left: {edgeAt}%"></span>
-  {/if}
-  {#if playheadAt !== null}
-    <span class="playhead" style="left: {playheadAt}%"></span>
+  {#if report.sprite && tile && tipAt !== null}
+    <!-- A visual aid only: the slider already says its time. -->
+    {@const half = report.sprite.tile_width / 2 + TIP_FRAME}
+    <div
+      class="tip"
+      style="left: clamp({half}px, {tipAt}%, calc(100% - {half}px))"
+      aria-hidden="true"
+    >
+      <div
+        class="thumb"
+        style="width: {report.sprite.tile_width}px; height: {report.sprite
+          .tile_height}px; background-image: url('{sheet}'); background-position: -{tile.x}px -{tile.y}px"
+      ></div>
+      <span>{timecode((tipTime ?? 0) - report.window.start)}</span>
+    </div>
   {/if}
 </div>
 <ul class="legend muted">
@@ -105,6 +145,35 @@
 </ul>
 
 <style>
+  /* The axis, the bar and the tip over them. */
+  .bar {
+    position: relative;
+  }
+
+  /* The thumbnail above the bar, kept inside the panel at either end. */
+  .tip {
+    position: absolute;
+    bottom: calc(100% - 1rem);
+    z-index: 1;
+    display: grid;
+    justify-items: center;
+    gap: var(--space-1);
+    padding: var(--space-1);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    background: var(--card);
+    box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+    transform: translateX(-50%);
+  }
+
+  .thumb {
+    background-color: #000;
+    background-repeat: no-repeat;
+  }
+
   .axis {
     position: relative;
     height: 1.25rem;
@@ -182,11 +251,7 @@
     top: 15%;
     bottom: 15%;
     border-radius: 2px;
-    background: repeating-linear-gradient(
-      90deg,
-      var(--busy) 0 2px,
-      color-mix(in srgb, var(--busy) 25%, transparent) 2px 5px
-    );
+    background: color-mix(in srgb, var(--busy) 55%, transparent);
   }
 
   .tick {
@@ -259,11 +324,7 @@
   }
 
   .key-silence {
-    background: repeating-linear-gradient(
-      90deg,
-      var(--busy) 0 2px,
-      color-mix(in srgb, var(--busy) 25%, transparent) 2px 5px
-    );
+    background: color-mix(in srgb, var(--busy) 55%, transparent);
   }
 
   .key-tick,

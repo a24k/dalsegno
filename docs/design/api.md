@@ -34,7 +34,7 @@
 | Clip detail, edit | `GET`, `PATCH /clips/{id}` | `dalsegno clip` |
 | Boundary candidates | `GET /clips/{id}/candidates` | `dalsegno refine` |
 | Preview | `GET /clips/{id}/preview` (Range) | n/a |
-| Contact sheet | `GET /clips/{id}/sheet` | n/a |
+| Thumbnail sprite | `GET /clips/{id}/sheet` | n/a |
 | Export, transfer | `GET`, `POST /clips/{id}/export` | `dalsegno export` |
 | Poster frame | `GET /clips/{id}/poster` | n/a |
 | Known material | `GET`, `POST /programs/{id}/known-clips`, `DELETE /programs/{id}/known-clips/{clip}` | `dalsegno known` |
@@ -101,16 +101,19 @@ the stored audio fragment holding it (D-06), and a `start` with no stored audio 
 `GET /clips/{id}/candidates` gives `clip`, and for each edge, `start` and `end`, a report with
 the `window` of stream time its files cover, the `preview_start` of the preview's first frame,
 the `keyframes`, the `black` and `silence` intervals, the `starts` and `ends` candidates best
-first and whether detection was `relaxed`; a cycle clip also has its measured `period`. All
+first, whether detection was `relaxed` and the `sprite` (`start`, `interval`, `count`,
+`columns`, `rows`, `tile_width`, `tile_height`; tile i shows `start + i·interval`, left to right
+then top to bottom, or null for a report made before it); a cycle clip also has its measured `period`. All
 times are stream time, and nothing names a path or URL. A report is shown only while its edge
-stays within 15 s of where it was examined; the job centres its work on the edge, so this holds
+stays within 15 s of where it was examined and has the sprite its window allows (a report
+made before sprites is made again); the job centres its work on the edge, so this holds
 even where the stored data ends. When a draft lacks a current report, or a
 cycle lacks its period, the call queues the `candidates` job, or finds the one already waiting,
 and answers `202` with the same body and the job in `job`; the caller asks again once the job
 has finished. Otherwise it answers `200` with `job` null, and an exported clip always does and
 queues nothing. `GET /clips/{id}/preview?edge=start|end` serves that edge's H.264 preview as
 `video/mp4` with `Range` requests (a single range of `a-b`, `a-` or `-n` gives `206`, one past
-the end `416`), and `GET /clips/{id}/sheet?edge=start|end` its contact sheet as `image/jpeg`.
+the end `416`), and `GET /clips/{id}/sheet?edge=start|end` its thumbnail sprite as `image/jpeg`.
 A bad `edge` is a `400`, and an edge without a current file a `404`.
 
 `GET /clips/{id}/export` gives the `clip`, `built_only` (exported but still in the work area),
