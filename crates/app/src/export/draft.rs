@@ -13,6 +13,7 @@ use crate::acquisition::{Acquisition, Library};
 use crate::error::AcquireError;
 use crate::fetch::lock;
 use crate::lifecycle::ensure_program;
+use crate::notify::EXPORT as EXPORT_POST;
 use crate::time::now_ms;
 use dalsegno_core::export::{CutError, ExportKind, check_air_time};
 use dalsegno_io::ffmpeg::Ffmpeg;
@@ -555,6 +556,44 @@ pub(crate) async fn export_with<E: Ensure>(
     })
 }
 
+impl Library {
+    /// Queues the post that says how an export job ended: where the clip went, or why it
+    /// failed (#93). The job's ID keeps a later export of the same clip from being taken for
+    /// one already posted.
+    pub fn post_export(
+        &self,
+        job: i64,
+        clip_id: i64,
+        outcome: Result<&ExportReport, &str>,
+    ) -> Result<(), AcquireError> {
+        let database = lock(&self.database)?;
+        let clip = clip_status(&database, clip_id)?;
+        let stream = database
+            .stream(clip.stream_id)?
+            .map(|row| row.stream.title)
+            .unwrap_or_default();
+        let (subject, body) = match outcome {
+            Ok(report) => (
+                format!("clip:{clip_id}:exported:{job}"),
+                json!({
+                    "stream": stream,
+                    "name": clip.name,
+                    "folder": report
+                        .published
+                        .as_ref()
+                        .map(|published| published.target.display().to_string()),
+                }),
+            ),
+            Err(error) => (
+                format!("clip:{clip_id}:failed:{job}"),
+                json!({ "stream": stream, "error": error }),
+            ),
+        };
+        database.enqueue_notification(EXPORT_POST, &subject, &body.to_string(), now_ms())?;
+        Ok(())
+    }
+}
+
 impl Acquisition {
     /// Exports a clip, fetching whatever its cut lacks from the origin (FR-E13).
     pub async fn export(
@@ -575,5 +614,105 @@ impl Acquisition {
             progress,
         )
         .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dalsegno_store::streams::NewStream;
+    use serde_json::Value;
+    use tempfile::tempdir;
+
+    fn library_with_clip() -> (tempfile::TempDir, Library, i64) {
+        let root = tempdir().unwrap();
+        let library = Library::open(&root.path().join("data")).unwrap();
+        let clip = {
+            let database = lock(&library.database).unwrap();
+            database
+                .insert_stream(&NewStream {
+                    video_id: "abcDEF123_-".to_string(),
+                    title: "Example TV".to_string(),
+                    channel_id: None,
+                    channel_name: None,
+                    thumbnail_url: None,
+                    video_itag: Some(248),
+                    audio_itag: 140,
+                    fragment_len: 5.0,
+                    registered_at: 0,
+                })
+                .unwrap();
+            database
+                .connection()
+                .execute(
+                    "INSERT INTO clips (state, kind, stream_id, start_time, end_time, name)
+                     VALUES ('draft', 'addition', 1, 10.0, 70.0, 'Example TV 20261211 Added')",
+                    [],
+                )
+                .unwrap();
+            database.connection().last_insert_rowid()
+        };
+        (root, library, clip)
+    }
+
+    fn posts(library: &Library) -> Vec<(String, String, Value)> {
+        lock(&library.database)
+            .unwrap()
+            .pending_notifications(10)
+            .unwrap()
+            .into_iter()
+            .map(|post| {
+                let body = serde_json::from_str(&post.body).unwrap();
+                (post.kind, post.subject, body)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_finished_export_posts_where_the_clip_went() {
+        let (_root, library, clip) = library_with_clip();
+        let report = ExportReport {
+            clip,
+            built: None,
+            published: Some(PublishReport {
+                target: PathBuf::from("/library/Example TV/Example TV 20261211 Added"),
+                already_there: false,
+                plex: None,
+            }),
+        };
+
+        library.post_export(42, clip, Ok(&report)).unwrap();
+
+        let posted = posts(&library);
+        assert_eq!(posted.len(), 1);
+        let (kind, subject, body) = &posted[0];
+        assert_eq!(
+            (kind.as_str(), subject.as_str()),
+            ("export", "clip:1:exported:42")
+        );
+        assert_eq!(body["stream"], "Example TV");
+        assert_eq!(body["name"], "Example TV 20261211 Added");
+        assert_eq!(
+            body["folder"],
+            "/library/Example TV/Example TV 20261211 Added"
+        );
+    }
+
+    #[test]
+    fn a_failed_export_posts_why_and_each_job_posts_once() {
+        let (_root, library, clip) = library_with_clip();
+
+        library
+            .post_export(42, clip, Err("the origin refused"))
+            .unwrap();
+        library
+            .post_export(42, clip, Err("the origin refused"))
+            .unwrap();
+        library
+            .post_export(43, clip, Err("the origin refused"))
+            .unwrap();
+
+        let subjects: Vec<String> = posts(&library).into_iter().map(|post| post.1).collect();
+        assert_eq!(subjects, ["clip:1:failed:42", "clip:1:failed:43"]);
     }
 }

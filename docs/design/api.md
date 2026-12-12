@@ -120,7 +120,9 @@ A bad `edge` is a `400`, and an edge without a current file a `404`.
 the `proposal` for a draft, the export `job` waiting or running for the clip, and whether a
 `library` and `plex` are set. The proposal holds the `kind` that shapes the name (`first_cycle`,
 `cycle` or `addition`), the `name` from the program's template, the `title`, `artist`, `date` and
-`description` tags, an addition's `poster_seconds`, the cut's `start` and `duration`, the
+`description` tags (the date is the program's content date or else the name's date in Japan, and
+a cycle without a program description says it is the whole loop, from when and how long), an
+addition's `poster_seconds`, the cut's `start` and `duration`, the
 `named_at` moment in Unix seconds, a cycle's `air` check (`from`, `until`, `passes`) and whether
 the name is already taken. `POST /clips/{id}/export` takes any of `name`, `artist`, `date`,
 `description`, `poster_seconds`, `override_air_time` and `publish` (default `true`), checks that
@@ -231,21 +233,24 @@ Each Web UI operation calls the same API, so it can be reproduced from the CLI.
 ## Notifications
 
 Every notification links to the relevant Web UI screen. It opens in bold with what happened
-and to which stream, then gives the details, then the link as words such as "Open the change".
+and to which stream, then gives the details, then the link as words such as "Open change 7". A post about a change
+or a clip names it, as "Change 7 confirmed" or "Clip 5 exported", so it reads without the link.
 Deadlines are shown in Japan time with the hours left. The `slack` format marks this up in
 mrkdwn and `ntfy` gets plain text. `mattermost` sends a short message saying it is from
 dalsegno and which stream it is about, and an attachment with what happened as its title
 (linked to the screen), the details, and the version; its colour is red for a lost gap or a
 stream error, amber for a change, a deadline, an end or a summary with losses or failures, and
 green otherwise, as for a dismissed change. A change first seen as audio that matches nothing
-has no length yet, and says so instead of a number. When `daily_summary` is set, a summary goes
+has no length yet, and says so instead of a number. An export posts when it ends: where the
+clip went, or that it waits in the work area, or why it failed (red), linked to the clip's
+export screen. When `daily_summary` is set, a summary goes
 out once a day at that time, or at start when the service starts later that day, with a line per stream that has not ended (state,
 period, fragments to fill and lost) and the jobs that failed since the last one. An
 illustrative example, which is not a test oracle:
 
 ```text
 dalsegno `Example TV`
-| Change seen                                  (amber, linked to /changes/7)
+| Change 7 seen                                (amber, linked to /changes/7)
 | +455.0 s so far. Export the old version by 11/04 22:00 JST (48 hours left) before it
 | leaves the DVR.
 | dalsegno 0.5.0

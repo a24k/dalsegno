@@ -97,12 +97,13 @@ impl Service {
 }
 
 impl Service {
-    /// Exports a clip, recording how far it has come on the job.
+    /// Exports a clip, recording how far it has come on the job, and posts how it ended.
     async fn export(&self, job: i64, target: ExportTarget) -> Result<(), String> {
         let tools = find_tools().map_err(|error| error.to_string())?;
         let database = self.library.database();
         let progress = move |fraction| record_fraction(&database, job, fraction);
-        self.acquisition
+        let done = self
+            .acquisition
             .export(
                 &self.library,
                 &tools,
@@ -111,8 +112,12 @@ impl Service {
                 &progress,
             )
             .await
-            .map(drop)
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.to_string());
+        let outcome = done.as_ref().map_err(String::as_str);
+        if let Err(error) = self.library.post_export(job, target.clip, outcome) {
+            tracing::warn!(job, clip = target.clip, %error, "the export's post was not queued");
+        }
+        done.map(drop)
     }
 
     /// Fetches a range into the library, as `dalsegno fetch` asked, and fails unless all of
