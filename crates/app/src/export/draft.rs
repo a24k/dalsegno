@@ -4,10 +4,10 @@
 
 use super::candidates::Ensure;
 use super::cut::{
-    AirTime, Assembler, CutReport, CutRequest, SPARE_FRAGMENTS, TagEdits, expected_fragments,
-    is_inside_cut, poster_seconds, prepare,
+    AirTime, Assembler, CutReport, CutRequest, SPARE_FRAGMENTS, TagEdits, check_length,
+    expected_fragments, is_inside_cut, poster_seconds, prepare,
 };
-use super::editor::{Edge, EdgeReport, Fetching, editor_state};
+use super::editor::{Edge, EdgeReport, Fetching, editor_state, is_period_current};
 use super::publish::{PlexTarget, PublishReport, PublishRequest};
 use super::work::ExportWork;
 use crate::acquisition::{Acquisition, Library};
@@ -25,6 +25,7 @@ use dalsegno_store::clips::{
 use dalsegno_store::database::Database;
 use dalsegno_store::jobs::{JobClass, NewJob};
 use dalsegno_store::programs::ProgramRow;
+use dalsegno_store::status::VersionStatus;
 use dalsegno_store::streams::StreamRow;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -52,6 +53,9 @@ pub struct ExportRequest {
     /// Goes ahead with a cycle outside the time its version was on air (FR-E5).
     #[serde(default)]
     pub override_air_time: bool,
+    /// Goes ahead with a cycle that is not one period long.
+    #[serde(default)]
+    pub accept_length: bool,
     /// Moves the folder into the library and asks Plex, rather than stopping in the work area.
     #[serde(default = "publishes")]
     pub publish: bool,
@@ -68,6 +72,7 @@ impl Default for ExportRequest {
             tags: TagEdits::default(),
             poster_seconds: None,
             override_air_time: false,
+            accept_length: false,
             publish: true,
         }
     }
@@ -141,6 +146,8 @@ pub struct ExportProposal {
     pub start: f64,
     /// Length, in seconds.
     pub duration: f64,
+    /// The period a cycle should last, in seconds; none for an addition.
+    pub period: Option<f64>,
     /// The moment the name refers to, in Unix seconds.
     pub named_at: i64,
     /// The air-time check of a cycle cut from a version.
@@ -189,6 +196,24 @@ fn unix_seconds_at(database: &Database, stream_id: i64, time: f64) -> Result<i64
     Ok((at_ms / MILLIS_PER_SECOND).round() as i64)
 }
 
+/// The period a cycle clip should last: the one measured from its start when that is current,
+/// else its version's stored one. An addition has none.
+fn cycle_period(
+    library: &Library,
+    clip: &ClipStatus,
+    kind: ExportKind,
+    version: Option<&VersionStatus>,
+) -> Option<f64> {
+    if kind == ExportKind::Addition {
+        return None;
+    }
+    let measured = library
+        .period_report(clip.id)
+        .filter(|report| is_period_current(Some(report), clip.start.unwrap_or(0.0)))
+        .map(|report| report.video.map_or(report.audio, |video| video.period));
+    measured.or_else(|| version.map(|version| version.period_video.unwrap_or(version.period_audio)))
+}
+
 fn clip_status(database: &Database, id: i64) -> Result<ClipStatus, AcquireError> {
     database
         .clip_status(id)?
@@ -208,6 +233,7 @@ fn air_check(kind: ExportKind, air: Option<AirTime>, start: f64, end: f64) -> Op
 
 /// Works a draft out into a cut: its keyframe, length, kind of name and air time.
 fn plan_draft(
+    library: &Library,
     database: &Database,
     clip: &ClipStatus,
     request: &ExportRequest,
@@ -240,6 +266,12 @@ fn plan_draft(
         (ExportKind::FirstCycle | ExportKind::Cycle, Some((version, _))) => version.on_air_from,
         _ => first.stream_time,
     };
+    let period = cycle_period(
+        library,
+        clip,
+        kind,
+        version.as_ref().map(|(version, _)| version),
+    );
     let air_time = version.as_ref().map(|(version, _)| AirTime {
         from: version.on_air_from,
         until: version.on_air_until,
@@ -250,6 +282,8 @@ fn plan_draft(
         named_at: unix_seconds_at(database, clip.stream_id, named_time)?,
         air_time,
         override_air_time: request.override_air_time,
+        period,
+        accept_length: request.accept_length,
         tags: request.tags.clone(),
         poster_seconds: request.poster_seconds,
         name: request.name.clone(),
@@ -276,7 +310,7 @@ pub fn export_proposal(
     if clip.state != ClipState::Draft {
         return Err(AcquireError::InvalidRequest("the clip has been exported"));
     }
-    let plan = plan_draft(&database, &clip, request)?;
+    let plan = plan_draft(library, &database, &clip, request)?;
     let (name, tags) = prepare(&plan.cut, &plan.program, &plan.row)?;
     let cut = &plan.cut;
     Ok(ExportProposal {
@@ -290,6 +324,7 @@ pub fn export_proposal(
         poster_seconds: (cut.kind == ExportKind::Addition).then(|| poster_seconds(cut)),
         start: plan.start,
         duration: cut.duration,
+        period: cut.period,
         named_at: cut.named_at,
         air: plan.air,
     })
@@ -350,7 +385,7 @@ pub fn check_export(
     if clip.state == ClipState::Exported {
         return check_exported(library, &database, clip_id, request);
     }
-    let plan = plan_draft(&database, &clip, request)?;
+    let plan = plan_draft(library, &database, &clip, request)?;
     let (name, _) = prepare(&plan.cut, &plan.program, &plan.row)?;
     if database.clip_by_name(&name.name)?.is_some() {
         return Err(AcquireError::NameTaken(name.name));
@@ -368,7 +403,7 @@ pub fn check_export(
             "the cut leaves the time its version was on air",
         ));
     }
-    Ok(())
+    check_length(&plan.cut)
 }
 
 /// The boundaries confirmed by exporting a draft, each with the candidates shown for it.
@@ -485,7 +520,7 @@ async fn build_draft<E: Ensure>(
     let (status, plan, name, tags) = {
         let database = lock(&library.database)?;
         let status = clip_status(&database, clip_id)?;
-        let plan = plan_draft(&database, &status, request)?;
+        let plan = plan_draft(library, &database, &status, request)?;
         let (name, tags) = prepare(&plan.cut, &plan.program, &plan.row)?;
         (status, plan, name, tags)
     };

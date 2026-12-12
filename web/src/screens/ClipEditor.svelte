@@ -41,6 +41,17 @@
     full stop jump to the previous and next keyframe; Enter on the seek bar sets the edge to the
     playhead; Space plays and pauses.
   </p>
+  {#if clip.kind === 'cycle'}
+    <Period
+      period={editor.candidates.period}
+      expected={editor.period}
+      off={editor.lengthOff}
+      isLinked={editor.isLinked}
+      {readOnly}
+      toggleLink={() => editor.toggleLink()}
+      fitEnd={() => editor.fitEnd()}
+    />
+  {/if}
   <div class="edges">
     <EdgePanel
       clipId={clip.id}
@@ -57,13 +68,11 @@
       report={editor.candidates.end}
       saved={clip.end}
       draft={editor.drafts.end}
+      linked={clip.kind === 'cycle' && editor.movesTogether}
       {readOnly}
       edit={(time) => editor.edit('end', time)}
     />
   </div>
-  {#if clip.kind === 'cycle'}
-    <Period period={editor.candidates.period} />
-  {/if}
   {#if !readOnly}
     <div class="actions">
       {#if editor.unsaved.length > 0}

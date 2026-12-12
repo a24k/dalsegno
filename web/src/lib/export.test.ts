@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { blockers, exportBody, formFromProposal } from './export'
+import { blockers, exportBody, formFromProposal, needsLengthAccepted, proposalOff } from './export'
 import type { ExportProposal } from './types'
 
 const PROPOSAL: ExportProposal = {
@@ -14,6 +14,7 @@ const PROPOSAL: ExportProposal = {
   duration: 2611.3,
   named_at: 1796128710,
   air: null,
+  period: null,
   name_taken: false,
 }
 
@@ -22,6 +23,7 @@ const CYCLE: ExportProposal = {
   kind: 'cycle',
   poster_seconds: null,
   air: { from: 1, until: 2, passes: false },
+  period: 2611.3,
 }
 
 describe('formFromProposal', () => {
@@ -33,6 +35,7 @@ describe('formFromProposal', () => {
       description: PROPOSAL.description,
       posterSeconds: 90,
       overrideAirTime: false,
+      acceptLength: false,
       publish: true,
     })
   })
@@ -45,7 +48,11 @@ describe('formFromProposal', () => {
 describe('exportBody', () => {
   test('sends only the flags when nothing changed', () => {
     const form = formFromProposal(PROPOSAL, true)
-    expect(exportBody(PROPOSAL, form)).toEqual({ override_air_time: false, publish: true })
+    expect(exportBody(PROPOSAL, form)).toEqual({
+      override_air_time: false,
+      accept_length: false,
+      publish: true,
+    })
   })
 
   test('sends the text fields that differ', () => {
@@ -62,6 +69,7 @@ describe('exportBody', () => {
       date: '2026-02-02',
       description: 'Changed',
       override_air_time: false,
+      accept_length: false,
       publish: true,
     })
   })
@@ -119,5 +127,28 @@ describe('blockers', () => {
     const form = { ...formFromProposal(PROPOSAL, true), publish: true }
     expect(blockers(PROPOSAL, form, false)).toHaveLength(1)
     expect(blockers(PROPOSAL, { ...form, publish: false }, false)).toEqual([])
+  })
+})
+
+describe('the length of a cycle', () => {
+  const LONG: ExportProposal = { ...CYCLE, air: null, period: 2581.3 }
+
+  test('is measured against its period', () => {
+    expect(proposalOff(LONG)).toBeCloseTo(30)
+    expect(proposalOff(PROPOSAL)).toBeNull()
+  })
+
+  test('must be accepted when it is off the period', () => {
+    const form = formFromProposal(LONG, true)
+
+    expect(needsLengthAccepted(LONG)).toBe(true)
+    expect(blockers(LONG, form, true)).toEqual([
+      'The cycle is not one period long. Tick "Export this length".',
+    ])
+    expect(blockers(LONG, { ...form, acceptLength: true }, true)).toEqual([])
+  })
+
+  test('passes when it is one period long', () => {
+    expect(needsLengthAccepted(CYCLE)).toBe(false)
   })
 })

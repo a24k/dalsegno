@@ -1,5 +1,13 @@
 import { describe, expect, test } from 'vitest'
-import { clipBody, defaultKind, isSelected, selectionSpan, suggestions, toggle } from './selection'
+import {
+  clipBody,
+  defaultKind,
+  isSelected,
+  selectionSpan,
+  suggestions,
+  toggle,
+  wholeCycle,
+} from './selection'
 import type { Bar, BarRegion, Comparison } from './types'
 
 function region(id: number, cls: BarRegion['class'], start: number, end: number): BarRegion {
@@ -127,6 +135,40 @@ describe('suggestions', () => {
 
   test('offers nothing for a change with no bars', () => {
     expect(suggestions(compare(null, null), true)).toEqual([])
+  })
+})
+
+describe('wholeCycle', () => {
+  function withBoundaries(...boundaries: number[]): Bar {
+    return {
+      ...OLD_BAR,
+      regions: [{ ...region(9, 'existing', 500, 1_700), video_boundaries: boundaries }],
+    }
+  }
+
+  test('runs from the bar start when nothing marks a song boundary', () => {
+    expect(wholeCycle(OLD_BAR)).toEqual({ start: 500, end: 1_700 })
+  })
+
+  test('starts at a boundary a little after the bar start', () => {
+    expect(wholeCycle(withBoundaries(600))).toEqual({ start: 600, end: 1_800 })
+  })
+
+  test('starts a period before a boundary that lies too far on to start at', () => {
+    expect(wholeCycle(withBoundaries(1_500))).toEqual({ start: 300, end: 1_500 })
+  })
+
+  test('takes the boundary that moves the cycle least', () => {
+    expect(wholeCycle(withBoundaries(600, 1_650))).toEqual({ start: 450, end: 1_650 })
+  })
+
+  test('falls back to where the regions meet', () => {
+    const bar: Bar = {
+      ...OLD_BAR,
+      regions: [region(1, 'existing', 500, 1_640), region(2, 'existing', 1_640, 1_700)],
+    }
+
+    expect(wholeCycle(bar)).toEqual({ start: 440, end: 1_640 })
   })
 })
 

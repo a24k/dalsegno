@@ -169,14 +169,17 @@ mod tests {
     use crate::api::tests::{Fixture, fixture, get_json, send_body};
     use axum::http::StatusCode;
     use dalsegno_app::fetch::lock;
+    use dalsegno_store::changes::NewVersion;
     use dalsegno_store::fragments::{FragmentRow, HeadSample};
+    use dalsegno_store::programs::NewProgram;
     use serde_json::json;
 
     const START: f64 = 1_000.0;
     const NAMED_AT_MS: i64 = 1_793_372_160_000;
+    const CYCLE_PERIOD: f64 = 100.0;
 
-    /// A draft addition over one stored audio fragment, dated by a head sample.
-    fn draft(fixture: &Fixture, state: &str) -> i64 {
+    /// One stored audio fragment, dated by a head sample.
+    fn store_audio(fixture: &Fixture) {
         let database = lock(&fixture.state.database).unwrap();
         database
             .put_fragment(&FragmentRow {
@@ -197,6 +200,50 @@ mod tests {
                 head_time: START,
             })
             .unwrap();
+    }
+
+    /// A draft cycle of `length` seconds from a version whose period is `CYCLE_PERIOD`.
+    fn cycle(fixture: &Fixture, length: f64) -> i64 {
+        store_audio(fixture);
+        let database = lock(&fixture.state.database).unwrap();
+        let program = database
+            .insert_program(&NewProgram {
+                short_name: "Example TV".to_string(),
+                channel_id: None,
+                name_template: "{name} {datetime}{suffix} ({year})".to_string(),
+                addition_suffix: "x".to_string(),
+                artist: None,
+                content_date: None,
+                description: None,
+                output_dir: "Example TV".to_string(),
+            })
+            .unwrap();
+        let version = database
+            .insert_version(&NewVersion {
+                program_id: program,
+                stream_id: fixture.stream,
+                period: CYCLE_PERIOD,
+                anchor_time: 0.0,
+                seen_at: 0,
+                on_air_from: 0.0,
+            })
+            .unwrap();
+        database
+            .connection()
+            .execute(
+                "INSERT INTO clips (state, kind, stream_id, version_id, start_time, end_time,
+                                    video_itag, audio_itag, sq_first, sq_last, duration, metadata)
+                 VALUES ('draft', 'cycle', ?1, ?2, ?3, ?4, 248, 140, 100, 101, ?5, '{}')",
+                (fixture.stream, version, START, START + length, length),
+            )
+            .unwrap();
+        database.connection().last_insert_rowid()
+    }
+
+    /// A draft addition over one stored audio fragment, dated by a head sample.
+    fn draft(fixture: &Fixture, state: &str) -> i64 {
+        store_audio(fixture);
+        let database = lock(&fixture.state.database).unwrap();
         let (name, output) = if state == "exported" {
             ("'Done (2026)'", "'/library/Example TV/Done (2026)'")
         } else {
@@ -245,6 +292,45 @@ mod tests {
             (data["job"].clone(), data["library"].clone()),
             (json!(null), json!(false))
         );
+    }
+
+    #[tokio::test]
+    async fn a_cycle_proposal_carries_its_period() {
+        let fixture = fixture();
+        let id = cycle(&fixture, CYCLE_PERIOD);
+
+        let (status, body) = get_json(&fixture, &uri(id)).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["data"]["proposal"]["period"], CYCLE_PERIOD);
+        let addition = draft(&fixture, "draft");
+        let (_, body) = get_json(&fixture, &uri(addition)).await;
+        assert_eq!(body["data"]["proposal"]["period"], json!(null));
+    }
+
+    #[tokio::test]
+    async fn a_cycle_off_its_period_needs_accept_length() {
+        let fixture = fixture();
+        let id = cycle(&fixture, CYCLE_PERIOD + 30.0);
+
+        let (refused, body) =
+            send_body(&fixture, "POST", &uri(id), json!({"publish": false})).await;
+        let (accepted, _) = send_body(
+            &fixture,
+            "POST",
+            &uri(id),
+            json!({"publish": false, "accept_length": true}),
+        )
+        .await;
+
+        assert_eq!(refused, StatusCode::CONFLICT);
+        assert!(
+            body["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("accept_length")
+        );
+        assert_eq!(accepted, StatusCode::ACCEPTED);
     }
 
     #[tokio::test]

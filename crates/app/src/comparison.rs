@@ -77,19 +77,31 @@ fn bar_region(region: &RegionStatus, start: f64, boundaries: &[f64]) -> BarRegio
 }
 
 /// Places the old version's bar. Deleted regions are already in its time, and any other region
-/// that matched it is projected into its cycle, which loops.
-pub fn old_bar(version_id: i64, start: f64, period: f64, regions: &[RegionStatus]) -> Bar {
+/// that matched it is projected into its cycle, which loops. The video boundaries of the change
+/// that made the old version are projected the same way and assigned to the regions they fall
+/// inside.
+pub fn old_bar(
+    version_id: i64,
+    start: f64,
+    period: f64,
+    regions: &[RegionStatus],
+    boundaries: &[f64],
+) -> Bar {
+    let projected_boundaries: Vec<f64> = boundaries
+        .iter()
+        .map(|boundary| start + (boundary - start).rem_euclid(period))
+        .collect();
     let mut placed: Vec<BarRegion> = regions
         .iter()
         .filter_map(|region| {
             if region.class == "deleted" {
-                return Some(bar_region(region, region.start, &[]));
+                return Some(bar_region(region, region.start, &projected_boundaries));
             }
             let matched = region
                 .match_start
                 .filter(|_| region.match_version == Some(version_id))?;
             let projected = start + (matched - start).rem_euclid(period);
-            Some(bar_region(region, projected, &[]))
+            Some(bar_region(region, projected, &projected_boundaries))
         })
         .collect();
     placed.sort_by(|a, b| a.start.total_cmp(&b.start));
@@ -133,10 +145,17 @@ pub fn comparison(database: &Database, change_id: i64) -> Result<Option<Comparis
         return Ok(None);
     };
     let regions = database.change_regions(change_id)?;
+    let earlier = match change.old_version_id {
+        Some(id) => database
+            .change_into_version(id)?
+            .map(|made| stored_boundaries(made.boundaries.as_deref()))
+            .unwrap_or_default(),
+        None => Vec::new(),
+    };
     let old = match change.old_version_id {
         Some(id) => database.version(id)?.map(|version| {
             let start = old_cycle_start(change.start_time, version.period);
-            old_bar(id, start, version.period, &regions)
+            old_bar(id, start, version.period, &regions, &earlier)
         }),
         None => None,
     };
@@ -198,7 +217,7 @@ mod tests {
     fn an_existing_region_is_projected_into_the_old_cycle() {
         let regions = [region(1, "existing", 0.0, 100.0, Some((7, 1_050.0)))];
 
-        let bar = old_bar(7, 1_000.0, 500.0, &regions);
+        let bar = old_bar(7, 1_000.0, 500.0, &regions, &[]);
 
         assert_eq!(bar.regions[0].start, 1_050.0);
         assert_eq!(bar.regions[0].end, 1_150.0);
@@ -211,7 +230,7 @@ mod tests {
             region(2, "existing", 100.0, 150.0, Some((7, 900.0))),
         ];
 
-        let bar = old_bar(7, 1_000.0, 500.0, &regions);
+        let bar = old_bar(7, 1_000.0, 500.0, &regions, &[]);
 
         let starts: Vec<f64> = bar.regions.iter().map(|region| region.start).collect();
         assert_eq!(starts, [1_200.0, 1_400.0]);
@@ -226,7 +245,7 @@ mod tests {
             region(3, "existing", 50.0, 90.0, Some((8, 1_000.0))),
         ];
 
-        let bar = old_bar(7, 1_000.0, 500.0, &regions);
+        let bar = old_bar(7, 1_000.0, 500.0, &regions, &[]);
 
         assert_eq!(bar.regions.len(), 1);
         assert_eq!(
@@ -253,6 +272,15 @@ mod tests {
         assert_eq!(ids, [1, 3]);
         assert_eq!(bar.regions[0].video_boundaries, [250.0]);
         assert_eq!(bar.regions[1].video_boundaries, [350.0]);
+    }
+
+    #[test]
+    fn a_boundary_is_projected_into_the_old_bar_and_assigned_to_its_region() {
+        let regions = [region(1, "existing", 0.0, 100.0, Some((7, 1_050.0)))];
+
+        let bar = old_bar(7, 1_000.0, 500.0, &regions, &[2_080.0, 1_300.0]);
+
+        assert_eq!(bar.regions[0].video_boundaries, [1_080.0]);
     }
 
     fn database_with_change() -> (Database, i64, i64, i64) {
@@ -358,6 +386,52 @@ mod tests {
         assert_eq!(new_bar.start, 9_000.0);
         assert_eq!(new_bar.regions[0].video_boundaries, [9_100.0]);
         assert_eq!(found.checks, json!([{ "name": "a" }]));
+    }
+
+    #[test]
+    fn the_old_bar_carries_the_boundaries_of_the_change_that_made_its_version() {
+        let (database, change, old, new) = database_with_change();
+        database
+            .confirm_change(&Confirmation {
+                change_id: change,
+                new_version_id: new,
+                checks: "[]".to_string(),
+                boundaries: "[9100.0]".to_string(),
+                regions: Vec::new(),
+            })
+            .unwrap();
+        let program = database.change_status(change).unwrap().unwrap();
+        let later = database
+            .insert_change(&NewChange {
+                program_id: program.program_id,
+                stream_id: program.stream_id,
+                detected_at: 2,
+                old_version_id: new,
+                start_time: 10_000.0,
+                delta: 30.0,
+                dvr_deadline_at: 9,
+            })
+            .unwrap();
+        let regions = vec![NewRegion {
+            class: "existing".to_string(),
+            start: 0.0,
+            end: 100.0,
+            match_version: Some(new),
+            match_start: Some(9_050.0),
+        }];
+        database
+            .confirm_change(&Confirmation {
+                change_id: later,
+                new_version_id: old,
+                checks: "[]".to_string(),
+                boundaries: "[]".to_string(),
+                regions,
+            })
+            .unwrap();
+
+        let found = comparison(&database, later).unwrap().unwrap();
+
+        assert_eq!(found.old.unwrap().regions[0].video_boundaries, [9_100.0]);
     }
 
     #[test]

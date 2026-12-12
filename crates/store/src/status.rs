@@ -284,6 +284,17 @@ impl Database {
             .optional()?)
     }
 
+    /// Returns the change that made a version, if one did.
+    pub fn change_into_version(&self, version_id: i64) -> Result<Option<ChangeStatus>, StoreError> {
+        let sql = format!(
+            "SELECT {CHANGE_COLUMNS} FROM changes WHERE new_version_id = ?1 ORDER BY id LIMIT 1"
+        );
+        Ok(self
+            .connection
+            .query_row(&sql, [version_id], read_change)
+            .optional()?)
+    }
+
     /// Returns the comparison of a change, in time order.
     pub fn change_regions(&self, id: i64) -> Result<Vec<RegionStatus>, StoreError> {
         let mut statement = self.connection.prepare(
@@ -588,6 +599,29 @@ mod tests {
 
         assert_eq!(found.id, confirmed);
         assert_eq!(database.change_after_version(new).unwrap(), None);
+    }
+
+    #[test]
+    fn the_change_into_a_version_is_the_one_that_made_it() {
+        let (database, stream_id) = database();
+        let program_id = program(&database);
+        let old = version(&database, program_id, stream_id, 0.0);
+        let new = version(&database, program_id, stream_id, 500.0);
+        let confirmed = change(&database, program_id, stream_id, old);
+        database
+            .confirm_change(&Confirmation {
+                change_id: confirmed,
+                new_version_id: new,
+                checks: "[]".to_string(),
+                boundaries: "[]".to_string(),
+                regions: Vec::new(),
+            })
+            .unwrap();
+
+        let found = database.change_into_version(new).unwrap().unwrap();
+
+        assert_eq!(found.id, confirmed);
+        assert_eq!(database.change_into_version(old).unwrap(), None);
     }
 
     #[test]

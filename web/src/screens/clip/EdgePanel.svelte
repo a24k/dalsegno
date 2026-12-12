@@ -19,6 +19,7 @@
     report,
     saved,
     draft,
+    linked = false,
     readOnly,
     edit,
   }: {
@@ -27,6 +28,8 @@
     report: EdgeReport | null
     saved: number | null
     draft: number | null
+    /** Whether this edge follows the other one, a period away. */
+    linked?: boolean
     readOnly: boolean
     edit: (time: number | null) => void
   } = $props()
@@ -130,6 +133,11 @@
         <span class="state" data-state="unsaved">unsaved change</span>
       {/if}
     </p>
+    {#if linked && !readOnly}
+      <p class="linked">
+        <span class="state" data-state="linked">linked</span> Follows the start, one period on.
+      </p>
+    {/if}
     <div class="controls">
       {#if !readOnly}
         <!-- The edge as a number and the way to set it from the playhead, on one row. -->

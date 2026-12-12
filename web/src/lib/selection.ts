@@ -93,6 +93,40 @@ function runs(regions: readonly BarRegion[]): BarRegion[][] {
 }
 
 /**
+ * How far on from the bar start a whole cycle may start. The old bar ends 660 s before the
+ * change, so a cycle that starts up to this much later still ends before the new audio.
+ */
+const FORWARD_LIMIT_SECONDS = 600
+
+/** Song boundaries on a bar: its video boundaries, or else where its regions meet. */
+function songBoundaries(bar: Bar): number[] {
+  const boundaries = bar.regions.flatMap((region) => region.video_boundaries)
+  if (boundaries.length > 0) {
+    return boundaries
+  }
+  const end = bar.start + bar.period
+  return bar.regions
+    .flatMap((region) => [region.start, region.end])
+    .filter((time) => time > bar.start && time < end)
+}
+
+/**
+ * The old version's whole cycle, from the song boundary that moves it least from the bar
+ * start: a little later, or else a period before a later boundary, as the cycle loops.
+ */
+export function wholeCycle(bar: Bar): Span {
+  const starts = songBoundaries(bar).map((boundary) => {
+    const offset = (((boundary - bar.start) % bar.period) + bar.period) % bar.period
+    return offset <= FORWARD_LIMIT_SECONDS ? bar.start + offset : bar.start + offset - bar.period
+  })
+  const start = starts.reduce(
+    (best, time) => (Math.abs(time - bar.start) < Math.abs(best - bar.start) ? time : best),
+    starts[0] ?? bar.start,
+  )
+  return { start, end: start + bar.period }
+}
+
+/**
  * The clips worth making: the old version's whole cycle while the change is open, and an
  * addition for each run of neighbouring new, revival or known regions on the new bar.
  */
@@ -104,8 +138,7 @@ export function suggestions(comparison: Comparison, isOpen: boolean): Candidate[
             label: 'Old version, whole cycle',
             kind: 'cycle',
             versionId: comparison.old.version_id,
-            start: comparison.old.start,
-            end: comparison.old.start + comparison.old.period,
+            ...wholeCycle(comparison.old),
           },
         ]
       : []

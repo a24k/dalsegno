@@ -55,12 +55,16 @@ pub(crate) struct CutRequest {
     pub kind: ExportKind,
     /// Length, in seconds. The end can be any frame.
     pub duration: f64,
+    /// The period a cycle should last, in seconds; none for an addition.
+    pub period: Option<f64>,
     /// The moment the name refers to, in Unix seconds.
     pub named_at: i64,
     /// Checked for a full cycle (FR-E5).
     pub air_time: Option<AirTime>,
     /// Goes ahead with a cycle outside its air time, or with no air time given.
     pub override_air_time: bool,
+    /// Goes ahead with a cycle that is not one period long.
+    pub accept_length: bool,
     /// Replacements for the proposed tags.
     pub tags: TagEdits,
     /// Where a poster frame sits in an addition, in seconds from its start.
@@ -150,6 +154,22 @@ pub(crate) fn check_air(request: &CutRequest, start: f64, end: f64) -> Result<()
         "a cycle needs its air time, or an override",
     ))?;
     Ok(check_air_time(start, end, air.from, air.until)?)
+}
+
+/// How far a cycle's length may differ from its period without being accepted, in seconds.
+const LENGTH_TOLERANCE_SECONDS: f64 = 1.0;
+
+pub(crate) fn check_length(request: &CutRequest) -> Result<(), AcquireError> {
+    let Some(period) = request.period else {
+        return Ok(());
+    };
+    let is_off = (request.duration - period).abs() > LENGTH_TOLERANCE_SECONDS;
+    if request.kind == ExportKind::Addition || request.accept_length || !is_off {
+        return Ok(());
+    }
+    Err(AcquireError::InvalidRequest(
+        "a cycle that is not one period long needs accept_length",
+    ))
 }
 
 pub(crate) fn expected_fragments(request: &CutRequest, row: &StreamRow) -> u64 {
@@ -396,9 +416,11 @@ mod tests {
         CutRequest {
             kind,
             duration: 3_414.0,
+            period: None,
             named_at: 1_793_372_160,
             air_time: None,
             override_air_time: false,
+            accept_length: false,
             tags: TagEdits::default(),
             poster_seconds: None,
             name: None,
@@ -591,6 +613,46 @@ mod tests {
     #[test]
     fn a_cycle_with_no_air_time_needs_an_override() {
         assert!(check_air(&request(ExportKind::Cycle), 0.0, 1.0).is_err());
+    }
+
+    #[test]
+    fn a_cycle_off_its_period_is_blocked_until_accepted() {
+        let cycle = CutRequest {
+            period: Some(3_384.0),
+            ..request(ExportKind::Cycle)
+        };
+
+        assert!(check_length(&cycle).is_err());
+        let accepted = CutRequest {
+            accept_length: true,
+            ..cycle
+        };
+        assert!(check_length(&accepted).is_ok());
+    }
+
+    #[test]
+    fn a_cycle_within_a_second_of_its_period_passes() {
+        let cycle = CutRequest {
+            period: Some(3_413.2),
+            ..request(ExportKind::FirstCycle)
+        };
+
+        assert!(check_length(&cycle).is_ok());
+    }
+
+    #[test]
+    fn an_addition_has_no_length_to_check() {
+        let addition = CutRequest {
+            period: Some(10.0),
+            ..request(ExportKind::Addition)
+        };
+
+        assert!(check_length(&addition).is_ok());
+    }
+
+    #[test]
+    fn a_cycle_with_no_period_passes_the_length_check() {
+        assert!(check_length(&request(ExportKind::Cycle)).is_ok());
     }
 
     #[test]

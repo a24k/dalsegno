@@ -257,6 +257,9 @@ enum Command {
         /// Export a cycle that leaves the time its version was on air.
         #[arg(long)]
         override_air_time: bool,
+        /// Export a cycle that is not one period long.
+        #[arg(long)]
+        accept_length: bool,
         /// Build the folder in the work area and stop there.
         #[arg(long)]
         no_publish: bool,
@@ -471,6 +474,7 @@ async fn run_remote(command: Command, url: &str, json: bool) -> anyhow::Result<O
             description,
             poster,
             override_air_time,
+            accept_length,
             no_publish,
         } => {
             let options = export::ExportOptions {
@@ -480,6 +484,7 @@ async fn run_remote(command: Command, url: &str, json: bool) -> anyhow::Result<O
                 description,
                 poster,
                 override_air_time,
+                accept_length,
                 no_publish,
             };
             export::export(&client()?, clip, &options, json).await?;
