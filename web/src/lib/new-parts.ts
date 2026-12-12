@@ -1,0 +1,73 @@
+// The new parts of a change as they stand now: what of their first airing is stored, and where
+// they lie in the latest cycle of the version on air (#76, #77, #78).
+
+import type { Region, Unplaced } from './types'
+
+/** The new regions of a change, in time order. */
+export function newParts(regions: readonly Region[]): Region[] {
+  return regions.filter((region) => region.class === 'new')
+}
+
+/**
+ * How long the old version lost, in seconds: what the DVR deadline binds (D-23). `null` while
+ * the change has no comparison to say.
+ */
+export function removedSeconds(regions: readonly Region[]): number | null {
+  if (regions.length === 0) {
+    return null
+  }
+  return regions
+    .filter((region) => region.class === 'deleted')
+    .reduce((total, region) => total + (region.end - region.start), 0)
+}
+
+/** Whether any new part still loops in the version on air, which has no deadline. */
+export function isStillOnAir(regions: readonly Region[]): boolean {
+  return newParts(regions).some((region) => region.latest?.state === 'placed')
+}
+
+export function videoText(region: Region): string {
+  switch (region.video) {
+    case 'stored':
+      return 'Video of the first airing is stored'
+    case 'partial':
+      return 'Video of the first airing is partly stored'
+    default:
+      return 'Video of the first airing is not stored'
+  }
+}
+
+/** Whether the first airing can no longer give the clip: not stored, and out of the DVR. */
+export function isFirstAiringGone(region: Region): boolean {
+  return region.video !== 'stored' && region.first_airing_in_dvr === false
+}
+
+export function dvrText(region: Region): string {
+  if (region.first_airing_in_dvr === true) {
+    return 'The first airing is still in the DVR'
+  }
+  if (region.first_airing_in_dvr === false) {
+    return 'The first airing has left the DVR'
+  }
+  return 'The first airing cannot be dated yet'
+}
+
+const REASONS: Record<Unplaced, string> = {
+  reshaped: 'A later change cut into it or removed a part of it, so make it by hand',
+  other_stream: 'The version on air is on another stream',
+  not_followed: 'The stream has not been followed, so nothing says where it is now',
+  no_new_version: 'The change made no new version',
+}
+
+/** Why a new part has no place in the latest cycle. */
+export function unplacedText(reason: Unplaced): string {
+  return REASONS[reason]
+}
+
+/** The body of `POST /clips` for a new part cut from the latest cycle. */
+export function latestClipBody(
+  changeId: number,
+  latest: { start: number; end: number },
+): Record<string, unknown> {
+  return { change: changeId, kind: 'addition', start: latest.start, end: latest.end }
+}

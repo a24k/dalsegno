@@ -59,3 +59,15 @@ test('a version that looped for a cycle is exported whole', async ({ page }) => 
   await expect(page.getByText('Export anyway')).toHaveCount(0)
   await exportAndConfirm(page)
 })
+
+test('a new part still on air is cut from the latest cycle', async ({ page }) => {
+  await page.goto(CHANGE)
+  const parts = page.getByRole('region', { name: 'New parts' })
+  await expect(parts.getByText(/^Still on air: latest cycle/)).toBeVisible()
+  await expect(page.getByText('The new parts still loop in the version on air')).toBeVisible()
+
+  await parts.getByRole('button', { name: 'Make clip from the latest cycle' }).click()
+
+  await clipMade(page)
+  await expect(page.getByRole('row', { name: /addition/ })).not.toHaveCount(0)
+})

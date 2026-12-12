@@ -71,7 +71,18 @@ export interface Change {
 /** What a change's regions are classed as. */
 export type RegionClass = 'existing' | 'new' | 'revival' | 'known' | 'deleted' | 'no_data'
 
-/** A region of a change, as `GET /changes/{id}` lists it. */
+/** How much of a new region's first airing is stored as video. */
+export type VideoStored = 'stored' | 'partial' | 'missing'
+
+/** Why a new region has no place in the latest cycle. */
+export type Unplaced = 'reshaped' | 'other_stream' | 'not_followed' | 'no_new_version'
+
+/** Where a new region lies in the latest cycle of the version on air, in stream seconds. */
+export type Latest =
+  | { state: 'placed'; start: number; end: number; version: number }
+  | { state: 'unplaced'; reason: Unplaced }
+
+/** A region of a change, as `GET /changes/{id}` lists it. A new region says where it stands. */
 export interface Region {
   id: number
   class: RegionClass
@@ -79,6 +90,9 @@ export interface Region {
   end: number
   match_start: number | null
   match_version: number | null
+  video?: VideoStored
+  first_airing_in_dvr?: boolean | null
+  latest?: Latest
 }
 
 export type ClipKind = 'cycle' | 'addition'

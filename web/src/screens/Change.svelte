@@ -11,6 +11,7 @@
   import { ChangeDetail } from './change/detail.svelte'
   import Dismiss from './change/Dismiss.svelte'
   import Header from './change/Header.svelte'
+  import NewParts from './change/NewParts.svelte'
   import SelectionForm from './change/Selection.svelte'
   import Strip from './change/Strip.svelte'
 
@@ -53,6 +54,7 @@
     {feedback}
     {made}
   />
+  <NewParts changeId={change.id} regions={change.regions} {feedback} {made} />
   <Clips clips={change.clips} />
   <Checks checks={comparison.checks} />
   {#if isOpen(change)}
