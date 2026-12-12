@@ -10,6 +10,10 @@ use serde::Serialize;
 
 const MILLIS_PER_SECOND: f64 = 1_000.0;
 const NEW: &str = "new";
+/// Regions that say nothing either way (D-05).
+const NO_DATA: &str = "no_data";
+/// Regions in the earlier version's time, which have no place in the later cycle.
+const DELETED: &str = "deleted";
 
 /// How much of a region's first airing is stored as video.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -29,7 +33,7 @@ pub enum VideoStored {
 pub enum Unplaced {
     /// The change made no new version.
     NoNewVersion,
-    /// A later change cut into it or removed a part of it.
+    /// A later change removed its start or its end.
     Reshaped,
     /// The version on air is on another stream.
     OtherStream,
@@ -49,6 +53,8 @@ pub enum Latest {
         end: f64,
         /// The version it is in.
         version: i64,
+        /// Whether a later change put something inside it or took something out.
+        changed_inside: bool,
     },
     /// It has none.
     Unplaced {
@@ -98,6 +104,7 @@ pub fn new_region_places(
 struct OwnedStep {
     from_version: i64,
     from_period: f64,
+    to_period: f64,
     regions: Vec<MatchedRegion>,
 }
 
@@ -130,11 +137,13 @@ fn lineage(database: &Database, change: &ChangeStatus) -> Result<Lineage, Acquir
         let regions = database
             .change_regions(next.id)?
             .iter()
+            .filter(|region| region.class != DELETED)
             .map(|region| MatchedRegion {
                 start: region.start,
                 end: region.end,
                 version: region.match_version,
                 match_start: region.match_start,
+                is_silent: region.class == NO_DATA,
             })
             .collect();
         steps.push(OwnedStep {
@@ -142,6 +151,7 @@ fn lineage(database: &Database, change: &ChangeStatus) -> Result<Lineage, Acquir
             // `match_start` was folded into the held cycle with the audio period, so it unfolds
             // with the same one.
             from_period: version_status(database, version)?.period_audio,
+            to_period: version_status(database, new_version)?.period_audio,
             regions,
         });
         version = new_version;
@@ -194,15 +204,22 @@ fn place(
                 .map(|step| Step {
                     from_version: step.from_version,
                     from_period: step.from_period,
+                    to_period: step.to_period,
                     regions: &step.regions,
                 })
                 .collect();
             carry(span, &steps)
-                .and_then(|carried| latest_occurrence(carried, last.period, head.head_time))
-                .map_or(unplaced(Unplaced::Reshaped), |found| Latest::Placed {
-                    start: found.start,
-                    end: found.end,
-                    version: last.id,
+                .and_then(|carried| {
+                    latest_occurrence(carried.span, last.period, head.head_time)
+                        .map(|found| (found, carried.changed_inside))
+                })
+                .map_or(unplaced(Unplaced::Reshaped), |(found, changed_inside)| {
+                    Latest::Placed {
+                        start: found.start,
+                        end: found.end,
+                        version: last.id,
+                        changed_inside,
+                    }
                 })
         }
     };

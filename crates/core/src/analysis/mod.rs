@@ -14,7 +14,7 @@ mod videos;
 pub use diff::{
     Diff, DiffConfig, KnownClip, Region, RegionClass, SelfCheck, VersionCycle, compare, locate_clip,
 };
-pub use lineage::{MatchedRegion, Span, Step, carry, latest_occurrence};
+pub use lineage::{Carried, MatchedRegion, Span, Step, carry, latest_occurrence};
 pub use ncc::{Correlator, Match, search};
 pub use period::{PeriodConfig, PeriodEstimate, estimate_period};
 pub use series::{Prepared, Series};

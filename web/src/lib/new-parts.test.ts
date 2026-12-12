@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import {
+  changedInsideText,
   dvrText,
   isFirstAiringGone,
   isStillOnAir,
@@ -30,7 +31,7 @@ const placed = region({
   end: 160,
   video: 'missing',
   first_airing_in_dvr: false,
-  latest: { state: 'placed', start: 9_100, end: 9_160, version: 4 },
+  latest: { state: 'placed', start: 9_100, end: 9_160, version: 4, changed_inside: false },
 })
 
 describe('newParts', () => {
@@ -96,8 +97,28 @@ describe('the first airing', () => {
 
 describe('unplacedText', () => {
   test('says why a part has no place', () => {
-    expect(unplacedText('reshaped')).toContain('cut into it')
+    expect(unplacedText('reshaped')).toContain('removed its start or its end')
     expect(unplacedText('not_followed')).toContain('not been followed')
+  })
+})
+
+describe('changedInsideText', () => {
+  test('says how much longer or shorter a part altered inside is now', () => {
+    const altered: Region = {
+      ...placed,
+      latest: { state: 'placed', start: 9_100, end: 9_155.9, version: 4, changed_inside: true },
+    }
+
+    expect(changedInsideText(altered)).toBe(
+      'A later change altered its inside (−4.1 s), so check the clip in the boundary editor',
+    )
+  })
+
+  test('says nothing of a part that came through whole or has no place', () => {
+    expect(changedInsideText(placed)).toBeNull()
+    expect(
+      changedInsideText({ ...placed, latest: { state: 'unplaced', reason: 'reshaped' } }),
+    ).toBeNull()
   })
 })
 

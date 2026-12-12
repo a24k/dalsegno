@@ -79,7 +79,7 @@ export type Unplaced = 'reshaped' | 'other_stream' | 'not_followed' | 'no_new_ve
 
 /** Where a new region lies in the latest cycle of the version on air, in stream seconds. */
 export type Latest =
-  | { state: 'placed'; start: number; end: number; version: number }
+  | { state: 'placed'; start: number; end: number; version: number; changed_inside: boolean }
   | { state: 'unplaced'; reason: Unplaced }
 
 /** A region of a change, as `GET /changes/{id}` lists it. A new region says where it stands. */

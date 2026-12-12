@@ -44,6 +44,7 @@ fn region_json(region: &RegionStatus, places: &[NewRegionPlace]) -> Value {
         "start": region.start,
         "end": region.end,
         "match_start": region.match_start,
+        "match_version": region.match_version,
     });
     if let Some(place) = places.iter().find(|place| place.region_id == region.id) {
         body["video"] = json!(place.video);

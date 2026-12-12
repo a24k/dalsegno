@@ -33,6 +33,8 @@ pub struct MatchedRegion {
     pub version: Option<i64>,
     /// Where it starts in that version's held cycle.
     pub match_start: Option<f64>,
+    /// Whether it is silence or a gap, which says nothing either way.
+    pub is_silent: bool,
 }
 
 /// One later comparison: the version a stretch is carried from, and the regions of the version
@@ -43,81 +45,147 @@ pub struct Step<'a> {
     pub from_version: i64,
     /// That version's period.
     pub from_period: f64,
+    /// The period of the version that followed it, whose held cycle a stretch may wrap.
+    pub to_period: f64,
     /// The regions of the next version's held cycle.
     pub regions: &'a [MatchedRegion],
 }
 
-/// Carries a stretch of a version's held cycle through later comparisons, in order. Gives
-/// nothing when a step holds no run of matched regions that the whole stretch lies in, as when
-/// something was cut into it or a part of it was removed.
-pub fn carry(span: Span, steps: &[Step<'_>]) -> Option<Span> {
-    steps.iter().try_fold(span, |span, step| {
-        runs(step)
-            .iter()
-            .find_map(|run| run.carry(span, step.from_period))
+/// A stretch carried into a later version.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Carried {
+    /// Where it lies there.
+    pub span: Span,
+    /// Whether a later change put something inside it or took something out, so that the
+    /// stretch there is not quite the one that first aired.
+    pub changed_inside: bool,
+}
+
+/// Which edge of a stretch a time is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Edge {
+    Start,
+    End,
+}
+
+/// Carries a stretch of a version's held cycle through later comparisons, in order: each edge
+/// goes with the matched region that holds it. Gives nothing when an edge has no such region,
+/// as when a later change removed it.
+pub fn carry(span: Span, steps: &[Step<'_>]) -> Option<Carried> {
+    let first = Carried {
+        span,
+        changed_inside: false,
+    };
+    steps.iter().try_fold(first, |carried, step| {
+        let start = carry_point(carried.span.start, step, Edge::Start)?;
+        let end = carry_point(carried.span.end, step, Edge::End)?;
+        // An edge past the end of the later held cycle comes out at its start.
+        let end = if end < start {
+            end + step.to_period
+        } else {
+            end
+        };
+        let span = Span { start, end };
+        let is_longer_or_shorter =
+            (span.length() - carried.span.length()).abs() > EDGE_TOLERANCE_SECONDS;
+        Some(Carried {
+            span,
+            changed_inside: carried.changed_inside
+                || is_longer_or_shorter
+                || has_something_inside(span, step),
+        })
     })
 }
 
-/// Matched regions that keep one shift against the earlier version, with whatever lies between
-/// them, such as a silence that said nothing either way.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Run {
-    start: f64,
-    end: f64,
-    match_start: f64,
-}
-
-impl Run {
-    fn shift(self) -> f64 {
-        self.start - self.match_start
-    }
-
-    /// Where `span` lies in this run, if it lies in it whole, edges to the tolerance.
-    fn carry(self, span: Span, period: f64) -> Option<Span> {
-        let length = self.end - self.start;
-        let offset = (span.start - self.match_start).rem_euclid(period);
-        // Just before the run's start, which `rem_euclid` puts a period later.
-        let offset = if offset > period - EDGE_TOLERANCE_SECONDS {
-            offset - period
-        } else {
-            offset
-        };
-        let end_offset = offset + span.length();
-        let fits =
-            offset >= -EDGE_TOLERANCE_SECONDS && end_offset <= length + EDGE_TOLERANCE_SECONDS;
-        fits.then(|| Span {
-            start: self.start + offset.clamp(0.0, length),
-            end: self.start + end_offset.clamp(0.0, length),
-        })
-    }
-}
-
-fn runs(step: &Step<'_>) -> Vec<Run> {
-    let mut matched: Vec<Run> = step
-        .regions
+/// Where a time of the earlier version lies in the later one. An edge near a matched region's
+/// own edge goes to it, as edges move a little between comparisons; one in a silence goes with
+/// the shift of the nearest match.
+fn carry_point(time: f64, step: &Step<'_>, edge: Edge) -> Option<f64> {
+    step.regions
         .iter()
         .filter(|region| region.version == Some(step.from_version))
-        .filter_map(|region| {
-            Some(Run {
-                start: region.start,
-                end: region.end,
-                match_start: region.match_start?,
-            })
+        .filter_map(|region| Some((region, region.match_start?)))
+        .flat_map(|(region, match_start)| {
+            let offset = (time - match_start).rem_euclid(step.from_period);
+            // Past the region's end, or the same time read as before its start.
+            [offset, offset - step.from_period].map(|offset| placed(region, offset, edge))
         })
-        .collect();
-    matched.sort_by(|a, b| a.start.total_cmp(&b.start));
-    let same_shift = |a: Run, b: Run| {
-        let apart = (b.shift() - a.shift()).rem_euclid(step.from_period);
-        apart.min(step.from_period - apart) <= EDGE_TOLERANCE_SECONDS
-    };
-    let mut joined: Vec<Run> = Vec::new();
-    for run in matched {
-        match joined.last_mut() {
-            Some(last) if same_shift(*last, run) => last.end = last.end.max(run.end),
-            _ => joined.push(run),
-        }
+        .filter(|candidate| {
+            candidate.outside <= EDGE_TOLERANCE_SECONDS || is_in_silence(candidate.at, step)
+        })
+        .min_by(|a, b| {
+            a.rank()
+                .cmp(&b.rank())
+                .then(a.outside.total_cmp(&b.outside))
+        })
+        .map(|candidate| candidate.at)
+}
+
+/// A time placed by one matched region.
+#[derive(Debug, Clone, Copy)]
+struct Candidate {
+    /// Where it lies, held to the region when it is outside by no more than the tolerance.
+    at: f64,
+    /// How far outside the region it is.
+    outside: f64,
+    /// Whether it is near the region's own edge of the same kind.
+    near_own_edge: bool,
+}
+
+impl Candidate {
+    fn rank(self) -> (bool, bool, bool) {
+        (
+            self.outside > EDGE_TOLERANCE_SECONDS,
+            !self.near_own_edge,
+            self.outside > 0.0,
+        )
     }
-    joined
+}
+
+fn placed(region: &MatchedRegion, offset: f64, edge: Edge) -> Candidate {
+    let length = region.end - region.start;
+    let outside = (-offset).max(offset - length).max(0.0);
+    let near_own_edge = match edge {
+        Edge::Start => offset.abs() <= EDGE_TOLERANCE_SECONDS,
+        Edge::End => (offset - length).abs() <= EDGE_TOLERANCE_SECONDS,
+    };
+    let at = region.start + offset;
+    Candidate {
+        at: if outside <= EDGE_TOLERANCE_SECONDS {
+            at.clamp(region.start, region.end)
+        } else {
+            at
+        },
+        outside,
+        near_own_edge,
+    }
+}
+
+fn is_in_silence(time: f64, step: &Step<'_>) -> bool {
+    step.regions
+        .iter()
+        .any(|region| region.is_silent && (region.start..=region.end).contains(&time))
+}
+
+/// Whether anything but the earlier version and silence lies inside a carried stretch, which
+/// may wrap the later held cycle.
+fn has_something_inside(span: Span, step: &Step<'_>) -> bool {
+    let inner = Span {
+        start: span.start + EDGE_TOLERANCE_SECONDS,
+        end: span.end - EDGE_TOLERANCE_SECONDS,
+    };
+    let wrapped = Span {
+        start: inner.start - step.to_period,
+        end: inner.end - step.to_period,
+    };
+    step.regions
+        .iter()
+        .filter(|region| !region.is_silent && region.version != Some(step.from_version))
+        .any(|region| {
+            [inner, wrapped]
+                .iter()
+                .any(|stretch| region.start < stretch.end && stretch.start < region.end)
+        })
 }
 
 /// The last airing of a stretch of the held cycle that ended by `until`, a whole number of
@@ -139,6 +207,7 @@ mod tests {
     use super::*;
 
     const PERIOD: f64 = 3_000.0;
+    const LATER_PERIOD: f64 = 3_500.0;
 
     fn span(start: f64, end: f64) -> Span {
         Span { start, end }
@@ -150,6 +219,7 @@ mod tests {
             end,
             version: Some(version),
             match_start: Some(match_start),
+            is_silent: false,
         }
     }
 
@@ -159,6 +229,14 @@ mod tests {
             end,
             version: None,
             match_start: None,
+            is_silent: false,
+        }
+    }
+
+    fn silence(start: f64, end: f64) -> MatchedRegion {
+        MatchedRegion {
+            is_silent: true,
+            ..new_part(start, end)
         }
     }
 
@@ -176,13 +254,28 @@ mod tests {
         Step {
             from_version: 1,
             from_period: PERIOD,
+            to_period: LATER_PERIOD,
             regions,
         }
     }
 
+    fn whole(start: f64, end: f64) -> Option<Carried> {
+        Some(Carried {
+            span: span(start, end),
+            changed_inside: false,
+        })
+    }
+
+    fn changed(start: f64, end: f64) -> Option<Carried> {
+        Some(Carried {
+            span: span(start, end),
+            changed_inside: true,
+        })
+    }
+
     #[test]
     fn no_steps_leave_a_stretch_where_it_is() {
-        assert_eq!(carry(span(5.0, 9.0), &[]), Some(span(5.0, 9.0)));
+        assert_eq!(carry(span(5.0, 9.0), &[]), whole(5.0, 9.0));
     }
 
     #[test]
@@ -191,7 +284,7 @@ mod tests {
 
         let carried = carry(span(2_200.0, 2_700.0), &[step(&regions)]);
 
-        assert_eq!(carried, Some(span(11_700.0, 12_200.0)));
+        assert_eq!(carried, whole(11_700.0, 12_200.0));
     }
 
     #[test]
@@ -200,55 +293,92 @@ mod tests {
 
         let carried = carry(span(1_100.0, 1_200.0), &[step(&regions)]);
 
-        assert_eq!(carried, Some(span(20_600.0, 20_700.0)));
+        assert_eq!(carried, whole(20_600.0, 20_700.0));
     }
 
     #[test]
-    fn edges_a_little_outside_the_match_are_held_to_it() {
+    fn an_edge_near_a_match_edge_goes_to_it() {
         let regions = insertion();
 
         let carried = carry(span(1_998.0, 2_500.0), &[step(&regions)]);
 
-        assert_eq!(carried, Some(span(11_500.0, 12_000.0)));
+        assert_eq!(carried, whole(11_500.0, 12_000.0));
     }
 
     #[test]
-    fn a_stretch_with_something_cut_into_it_is_not_carried() {
+    fn a_stretch_with_something_put_inside_is_carried_and_says_so() {
         let regions = insertion();
 
-        assert_eq!(carry(span(1_500.0, 2_500.0), &[step(&regions)]), None);
+        let carried = carry(span(1_500.0, 2_500.0), &[step(&regions)]);
+
+        assert_eq!(carried, changed(10_500.0, 12_000.0));
     }
 
     #[test]
-    fn a_stretch_partly_removed_is_not_carried() {
+    fn a_short_replacement_inside_that_keeps_the_length_still_says_so() {
+        let regions = [
+            matched(10_000.0, 11_000.0, 1, 1_000.0),
+            new_part(11_000.0, 11_046.0),
+            matched(11_046.0, 13_500.0, 1, 2_050.0),
+        ];
+
+        let carried = carry(span(1_500.0, 2_500.0), &[step(&regions)]);
+
+        assert_eq!(carried, changed(10_500.0, 11_496.0));
+    }
+
+    #[test]
+    fn a_stretch_partly_removed_is_carried_and_says_so() {
         let regions = [
             matched(10_000.0, 11_000.0, 1, 1_000.0),
             matched(11_000.0, 12_000.0, 1, 2_500.0),
         ];
 
-        assert_eq!(carry(span(1_500.0, 2_800.0), &[step(&regions)]), None);
+        let carried = carry(span(1_500.0, 2_800.0), &[step(&regions)]);
+
+        assert_eq!(carried, changed(10_500.0, 11_300.0));
     }
 
     #[test]
-    fn a_silence_inside_a_stretch_does_not_split_it() {
+    fn a_silence_inside_a_stretch_changes_nothing() {
         let regions = [
             matched(10_000.0, 11_000.0, 1, 1_000.0),
-            MatchedRegion {
-                start: 11_000.0,
-                end: 11_030.0,
-                version: None,
-                match_start: None,
-            },
+            silence(11_000.0, 11_030.0),
             matched(11_030.0, 13_000.0, 1, 2_030.0),
         ];
 
         let carried = carry(span(1_500.0, 2_500.0), &[step(&regions)]);
 
-        assert_eq!(carried, Some(span(10_500.0, 11_500.0)));
+        assert_eq!(carried, whole(10_500.0, 11_500.0));
     }
 
     #[test]
-    fn a_stretch_no_region_matched_is_not_carried() {
+    fn an_edge_in_a_silence_goes_with_the_nearest_match() {
+        let regions = [
+            silence(10_000.0, 10_060.0),
+            matched(10_060.0, 13_000.0, 1, 1_060.0),
+        ];
+
+        let carried = carry(span(1_020.0, 1_500.0), &[step(&regions)]);
+
+        assert_eq!(carried, whole(10_020.0, 10_500.0));
+    }
+
+    #[test]
+    fn a_stretch_across_the_end_of_the_later_held_cycle_is_carried() {
+        let regions = [
+            matched(10_000.0, 10_100.0, 1, 1_200.0),
+            new_part(10_100.0, 13_300.0),
+            matched(13_300.0, 13_500.0, 1, 1_000.0),
+        ];
+
+        let carried = carry(span(1_100.0, 1_250.0), &[step(&regions)]);
+
+        assert_eq!(carried, whole(13_400.0, 13_550.0));
+    }
+
+    #[test]
+    fn a_stretch_whose_edge_was_removed_is_not_carried() {
         let regions = [new_part(10_000.0, 13_000.0)];
 
         assert_eq!(carry(span(1_500.0, 1_800.0), &[step(&regions)]), None);
@@ -262,6 +392,26 @@ mod tests {
     }
 
     #[test]
+    fn a_change_inside_is_remembered_through_later_steps() {
+        let first = insertion();
+        let second = [matched(30_000.0, 33_500.0, 2, 10_000.0)];
+        let steps = [
+            step(&first),
+            Step {
+                from_version: 2,
+                from_period: LATER_PERIOD,
+                to_period: LATER_PERIOD,
+                regions: &second,
+            },
+        ];
+
+        assert_eq!(
+            carry(span(1_500.0, 2_500.0), &steps),
+            changed(30_500.0, 32_000.0)
+        );
+    }
+
+    #[test]
     fn steps_chain_through_several_changes() {
         let first = insertion();
         let second = [matched(30_000.0, 33_500.0, 2, 10_000.0)];
@@ -269,14 +419,15 @@ mod tests {
             step(&first),
             Step {
                 from_version: 2,
-                from_period: 3_500.0,
+                from_period: LATER_PERIOD,
+                to_period: LATER_PERIOD,
                 regions: &second,
             },
         ];
 
         assert_eq!(
             carry(span(2_200.0, 2_700.0), &steps),
-            Some(span(31_700.0, 32_200.0))
+            whole(31_700.0, 32_200.0)
         );
     }
 

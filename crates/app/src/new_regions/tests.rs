@@ -185,6 +185,7 @@ fn a_new_region_is_placed_in_the_latest_cycle_through_later_changes() {
             start: 18_700.0,
             end: 19_200.0,
             version: fixture.versions[1],
+            changed_inside: false,
         }
     );
 }
@@ -201,13 +202,40 @@ fn a_new_region_of_the_version_on_air_is_placed_in_its_latest_cycle() {
             start: 18_000.0,
             end: 18_500.0,
             version: fixture.versions[1],
+            changed_inside: false,
         }
     );
 }
 
 #[test]
-fn a_region_a_later_change_cut_into_is_not_placed() {
+fn a_region_a_later_change_cut_into_is_placed_and_says_so() {
     let fixture = Fixture::new(cut_into).followed();
+
+    let places = fixture.places(OBSERVED_AT_MS);
+
+    assert_eq!(
+        places[0].latest,
+        Latest::Placed {
+            start: 18_200.0,
+            end: 19_200.0,
+            version: fixture.versions[1],
+            changed_inside: true,
+        }
+    );
+}
+
+/// Everything after the first 1,000 s of version 1 replaced.
+fn replaced(first: i64) -> Vec<NewRegion> {
+    vec![
+        region("existing", 10_000.0, 11_000.0, Some((first, 1_000.0))),
+        region("new", 11_000.0, 13_500.0, None),
+        region("deleted", 2_000.0, 4_000.0, None),
+    ]
+}
+
+#[test]
+fn a_region_whose_edges_a_later_change_removed_is_not_placed() {
+    let fixture = Fixture::new(replaced).followed();
 
     let places = fixture.places(OBSERVED_AT_MS);
 
