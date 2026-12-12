@@ -101,9 +101,10 @@ May run alongside M5 and M6 after M3.
 ## M8 Release readiness
 
 What v1 needs beyond features: a security review of the whole service and a hardened image,
-audited dependencies on both sides, a configurable time zone, visible disk usage and its trend,
-a stated compatibility promise, operator documentation, and a logo. Schema changes wanted before
-v1, such as a program's audio language, land here too. Runs after M6, alongside M7.
+audited dependencies on both sides, CI that runs only what a change needs, a configurable time
+zone, visible disk usage and its trend, a stated compatibility promise, operator documentation,
+and a logo. Schema changes wanted before v1, such as a program's audio language, land here too.
+Runs after M6, alongside M7.
 
 **Exit:** M7 is done, every M8 issue is closed, and a `v1.0.0-rc.N` runs on the homelab without
 trouble before v1.0.0 is tagged.
