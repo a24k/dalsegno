@@ -35,7 +35,7 @@ const CYCLE_MARGIN_SECONDS: f64 = 600.0;
 const DELTA_TOLERANCE: f64 = 5.0;
 /// Video is fetched this far either side of a change.
 const PREFETCH_MARGIN_SECONDS: f64 = 300.0;
-const DVR_MS: i64 = 120 * 3600 * 1000;
+pub(crate) const DVR_MS: i64 = 120 * 3600 * 1000;
 const MILLIS_PER_SECOND: f64 = 1_000.0;
 
 /// What a pass did.

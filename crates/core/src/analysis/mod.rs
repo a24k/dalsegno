@@ -1,6 +1,7 @@
 //! Loop analysis over in-memory series. All pure functions, usable offline (FR-N11).
 
 mod diff;
+mod lineage;
 mod ncc;
 mod period;
 mod same_audio;
@@ -13,6 +14,7 @@ mod videos;
 pub use diff::{
     Diff, DiffConfig, KnownClip, Region, RegionClass, SelfCheck, VersionCycle, compare, locate_clip,
 };
+pub use lineage::{MatchedRegion, Span, Step, carry, latest_occurrence};
 pub use ncc::{Correlator, Match, search};
 pub use period::{PeriodConfig, PeriodEstimate, estimate_period};
 pub use series::{Prepared, Series};

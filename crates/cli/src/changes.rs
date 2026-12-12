@@ -1,5 +1,6 @@
 //! Commands that show and shape a change through the service (FR-C1).
 
+use crate::new_parts::{latest_span, new_parts, new_parts_text};
 use crate::remote::{print_json, text};
 use dalsegno_app::remote::ApiClient;
 use serde_json::{Map, Value, json};
@@ -34,6 +35,11 @@ pub(crate) enum ClipAction {
         from: f64,
         to: f64,
         version: Option<i64>,
+    },
+    /// A new part of a change, cut from the latest cycle.
+    CreateLatest {
+        change: i64,
+        region: i64,
     },
     Show(i64),
     Edit {
@@ -186,10 +192,17 @@ fn edit_body(kind: Option<ClipKind>, from: Option<f64>, to: Option<f64>) -> Valu
     Value::Object(body)
 }
 
-/// Shows both versions of a change, each from the start of its cycle.
+/// Shows both versions of a change, each from the start of its cycle, then its new parts.
 pub(crate) async fn diff(client: &ApiClient, change: i64, json: bool) -> anyhow::Result<()> {
     let data = client.get(&format!("/changes/{change}/diff")).await?;
-    print_with(json, &data, comparison_text)
+    let detail = client.get(&format!("/changes/{change}")).await?;
+    if json {
+        let mut combined = data;
+        combined["new_parts"] = Value::Array(new_parts(&detail));
+        return print_json(&combined);
+    }
+    print!("{}{}", comparison_text(&data), new_parts_text(&detail));
+    Ok(())
 }
 
 /// Closes a change on the operator's word.
@@ -213,6 +226,12 @@ pub(crate) async fn clip(
             version,
         } => {
             let body = create_body(*change, *kind, *from, *to, *version);
+            client.post_json("/clips", &body).await?
+        }
+        ClipAction::CreateLatest { change, region } => {
+            let detail = client.get(&format!("/changes/{change}")).await?;
+            let (from, to) = latest_span(&detail, *region)?;
+            let body = create_body(*change, ClipKind::Addition, from, to, None);
             client.post_json("/clips", &body).await?
         }
         ClipAction::Show(clip) => client.get(&format!("/clips/{clip}")).await?,

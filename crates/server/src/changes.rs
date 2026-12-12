@@ -9,6 +9,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use dalsegno_app::comparison::comparison;
 use dalsegno_app::drafts::{self, ClipEdit, ClipRequest, check_span};
+use dalsegno_app::new_regions::{NewRegionPlace, new_region_places};
 use dalsegno_store::clips::{ClipKind, ClipStatus};
 use dalsegno_store::database::Database;
 use dalsegno_store::status::RegionStatus;
@@ -35,14 +36,21 @@ struct ClipPatch {
     end: Option<f64>,
 }
 
-fn region_json(region: &RegionStatus) -> Value {
-    json!({
+/// A region, with where a new one stands now.
+fn region_json(region: &RegionStatus, places: &[NewRegionPlace]) -> Value {
+    let mut body = json!({
         "id": region.id,
         "class": region.class,
         "start": region.start,
         "end": region.end,
         "match_start": region.match_start,
-    })
+    });
+    if let Some(place) = places.iter().find(|place| place.region_id == region.id) {
+        body["video"] = json!(place.video);
+        body["first_airing_in_dvr"] = json!(place.first_airing_in_dvr);
+        body["latest"] = json!(place.latest);
+    }
+    body
 }
 
 pub(crate) fn clip_json(clip: &ClipStatus) -> Value {
@@ -72,8 +80,12 @@ fn detail(database: &Database, id: i64) -> Result<Value, ApiError> {
     let change = change.ok_or_else(ApiError::not_found)?;
     let regions = database.change_regions(id).map_err(store_error)?;
     let clips = database.change_clips(id).map_err(store_error)?;
+    let places = new_region_places(database, id, now_ms())?;
     let mut body = change_json(&change);
-    body["regions"] = regions.iter().map(region_json).collect();
+    body["regions"] = regions
+        .iter()
+        .map(|region| region_json(region, &places))
+        .collect();
     body["clips"] = clips.iter().map(clip_json).collect();
     Ok(body)
 }
@@ -345,6 +357,22 @@ mod tests {
         assert_eq!(data["new_version_id"], seeded.new);
         assert!(data["regions"][0]["id"].is_i64());
         assert_eq!(data["clips"][0]["state"], "draft");
+    }
+
+    #[tokio::test]
+    async fn a_new_region_says_whether_its_video_is_stored_and_where_it_is_now() {
+        let fixture = fixture();
+        let seeded = seed(&fixture);
+        confirm(&fixture, &seeded);
+
+        let (_, body) = get_json(&fixture, &format!("/api/v1/changes/{}", seeded.change)).await;
+
+        let regions = body["data"]["regions"].as_array().unwrap();
+        let new = &regions[1];
+        assert_eq!(new["class"], "new");
+        assert_eq!(new["video"], "missing");
+        assert!(new["latest"]["state"].is_string(), "{new}");
+        assert!(regions[0].get("latest").is_none());
     }
 
     #[tokio::test]

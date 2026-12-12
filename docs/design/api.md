@@ -73,7 +73,13 @@ envelope does not cover the stretch. Known clips are stored now, and analysis ma
 M7.
 
 `GET /changes/{id}` adds the regions with their IDs, the old and new version IDs and the clips
-chosen from the change. `GET /changes/{id}/diff` gives two bars, `old` and `new`, each from the
+chosen from the change. Each `new` region also says how much of its first airing is stored as
+video (`video`: `stored`, `partial` or `missing`), whether that airing is still in the DVR
+(`first_airing_in_dvr`, `null` before the stream is followed), and where it lies in the latest
+whole cycle of the version on air (`latest`): `{"state": "placed", "start", "end", "version"}`,
+carried through each later change's matched regions, or `{"state": "unplaced", "reason"}` with
+`reshaped` (a later change cut into it or removed a part), `other_stream`, `not_followed` or
+`no_new_version`. `GET /changes/{id}/diff` gives two bars, `old` and `new`, each from the
 start of its cycle with its `period`, the regions in each with their IDs and the
 `video_boundaries` that fall inside them, and the self-`checks`; a provisional change has no
 `new` bar. `POST /changes/{id}/dismiss` closes a provisional or confirmed change, answers with
@@ -157,6 +163,7 @@ dalsegno known    <program> [--add <name> --stream <id> --from <s> --to <s>] [--
 dalsegno diff     <change>
 dalsegno dismiss  <change>
 dalsegno clip     --change <change> --kind <cycle|addition> --from <s> --to <s> [--version <v>]
+dalsegno clip     --change <change> --region <region> --latest
 dalsegno clip     <clip> [--kind <k>] [--from <s>] [--to <s>]
 dalsegno refine   <clip>
 dalsegno export   <clip> [--name <n>] [--artist <a>] [--date <d>] [--description <d>]

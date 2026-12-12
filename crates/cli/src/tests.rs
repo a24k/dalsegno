@@ -197,6 +197,34 @@ fn clip_creates_from_a_change_and_edits_by_its_id() {
 }
 
 #[test]
+fn clip_cuts_a_new_part_from_the_latest_cycle() {
+    let parse = |args: &[&str]| Cli::try_parse_from(args);
+
+    let latest = parse(&[
+        "dalsegno", "clip", "--change", "3", "--region", "12", "--latest",
+    ])
+    .unwrap();
+    let Some(Command::Clip {
+        change,
+        region,
+        latest,
+        ..
+    }) = latest.command
+    else {
+        panic!("expected clip");
+    };
+    assert_eq!((change, region, latest), (Some(3), Some(12), true));
+    assert!(parse(&["dalsegno", "clip", "--change", "3", "--region", "12"]).is_err());
+    assert!(parse(&["dalsegno", "clip", "--change", "3", "--latest"]).is_err());
+    assert!(
+        parse(&[
+            "dalsegno", "clip", "--change", "3", "--region", "12", "--latest", "--from", "1",
+        ])
+        .is_err()
+    );
+}
+
+#[test]
 fn refine_takes_a_clip() {
     let parse = |args: &[&str]| Cli::try_parse_from(args);
 

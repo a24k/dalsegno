@@ -18,6 +18,7 @@ mod catalog;
 mod changes;
 mod editor;
 mod export;
+mod new_parts;
 mod remote;
 mod text;
 
@@ -300,14 +301,21 @@ enum Command {
         change: i64,
     },
     /// Start a draft clip from a change, or show a clip, or with --kind, --from or --to reshape
-    /// a draft.
+    /// a draft. With --region and --latest, the draft is that new part in the latest cycle.
+    #[command(group = clap::ArgGroup::new("shape").args(["from", "latest"]).multiple(true))]
     Clip {
         /// Clip ID, to show or reshape.
         #[arg(required_unless_present = "change", conflicts_with = "change")]
         clip: Option<i64>,
         /// Change to start a clip from.
-        #[arg(long, requires_all = ["kind", "from", "to"])]
+        #[arg(long, requires = "shape")]
         change: Option<i64>,
+        /// A new part of the change, as `diff` lists it.
+        #[arg(long, requires_all = ["change", "latest"])]
+        region: Option<i64>,
+        /// Cut the new part from the latest cycle of the version on air.
+        #[arg(long, requires = "region", conflicts_with_all = ["kind", "from", "to", "version"])]
+        latest: bool,
         /// What it holds.
         #[arg(long, value_enum)]
         kind: Option<changes::ClipKind>,
@@ -420,13 +428,18 @@ async fn run_remote(command: Command, url: &str, json: bool) -> anyhow::Result<O
         Command::Clip {
             clip,
             change,
+            region,
+            latest: _,
             kind,
             from,
             to,
             version,
         } => {
-            let action = match (clip, change, kind, from, to) {
-                (None, Some(change), Some(kind), Some(from), Some(to)) => {
+            let action = match (clip, change, region, kind, from, to) {
+                (None, Some(change), Some(region), None, None, None) => {
+                    changes::ClipAction::CreateLatest { change, region }
+                }
+                (None, Some(change), None, Some(kind), Some(from), Some(to)) => {
                     changes::ClipAction::Create {
                         change,
                         kind,
@@ -435,14 +448,17 @@ async fn run_remote(command: Command, url: &str, json: bool) -> anyhow::Result<O
                         version,
                     }
                 }
-                (Some(clip), _, None, None, None) => changes::ClipAction::Show(clip),
-                (Some(clip), _, kind, from, to) => changes::ClipAction::Edit {
+                (Some(clip), _, None, None, None, None) => changes::ClipAction::Show(clip),
+                (Some(clip), _, None, kind, from, to) => changes::ClipAction::Edit {
                     clip,
                     kind,
                     from,
                     to,
                 },
-                _ => bail!("give a clip, or --change with --kind, --from and --to"),
+                _ => bail!(
+                    "give a clip, or --change with --kind, --from and --to, or with --region and \
+                     --latest"
+                ),
             };
             changes::clip(&client()?, &action, json).await?;
         }

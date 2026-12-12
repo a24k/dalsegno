@@ -16,6 +16,7 @@ pub mod fetch;
 pub mod follow;
 pub mod lifecycle;
 pub mod monitor;
+pub mod new_regions;
 pub mod notify;
 pub mod offline;
 pub mod probe;
