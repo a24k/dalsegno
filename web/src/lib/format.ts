@@ -42,13 +42,24 @@ export function timeLeft(deadline: number | null, now: number): string {
   return `${amountLeft(left)} left, export by ${inJapan(deadline)}`
 }
 
-/** The DVR clock of a change that is still open, as its screen words it (D-23). */
-export function dvrClock(deadline: number, now: number): string {
+/**
+ * The DVR clock of a change that is still open, as its screen words it (D-23). The deadline
+ * binds only what the old version lost: `removed` is how long that is, in seconds, or `null`
+ * while the change has no comparison to say.
+ */
+export function dvrClock(deadline: number, now: number, removed: number | null): string {
+  if (removed !== null && removed <= 0) {
+    return 'The old version lost nothing, so its DVR deadline binds nothing'
+  }
+  const what =
+    removed === null ? 'the old version' : `the old version's removed parts (${clock(removed)})`
   const left = deadline - now
   if (left <= 0) {
-    return 'The DVR deadline has passed'
+    return removed === null
+      ? 'The DVR deadline has passed'
+      : `The DVR deadline of ${what} has passed`
   }
-  return `Export the old version by ${inJapan(deadline)} (${amountLeft(left)} left)`
+  return `Export ${what} by ${inJapan(deadline)} (${amountLeft(left)} left)`
 }
 
 /** A span of stream time as `h:mm:ss`. */

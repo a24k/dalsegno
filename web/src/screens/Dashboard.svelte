@@ -92,7 +92,10 @@
   </ListState>
   {#if grouped.missed.length > 0}
     <h3 id="missed-heading">Past the deadline</h3>
-    <p class="muted">Their DVR deadline has passed, so the DVR may no longer hold all of them.</p>
+    <p class="muted">
+      Their DVR deadline has passed, so the DVR may no longer hold what their old versions lost. New
+      parts still on air can be cut from a recent cycle on the change's page.
+    </p>
     {@render changeTable(grouped.missed)}
   {/if}
 </section>

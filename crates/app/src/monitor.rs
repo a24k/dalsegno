@@ -5,6 +5,7 @@
 
 use crate::comparison::old_cycle_start;
 use crate::error::AcquireError;
+use crate::export::CANDIDATE_MARGIN_SECONDS;
 use crate::fetch::{SharedDatabase, lock};
 use crate::lifecycle::{PrefetchTarget, ensure_program};
 use crate::notify::CHANGE;
@@ -34,7 +35,7 @@ const CYCLE_MARGIN_SECONDS: f64 = 600.0;
 const DELTA_TOLERANCE: f64 = 5.0;
 /// Video is fetched this far either side of a change.
 const PREFETCH_MARGIN_SECONDS: f64 = 300.0;
-const DVR_MS: i64 = 120 * 3600 * 1000;
+pub(crate) const DVR_MS: i64 = 120 * 3600 * 1000;
 const MILLIS_PER_SECOND: f64 = 1_000.0;
 
 /// What a pass did.
@@ -309,7 +310,11 @@ impl Pass<'_> {
             let id = database.insert_change(&change)?;
             let subject = format!("change:{id}:provisional");
             database.enqueue_notification(CHANGE, &subject, &body, self.now)?;
-            queue_prefetch(database, self.row, id, seen, self.now)?;
+            let around = (
+                seen.range.0 - PREFETCH_MARGIN_SECONDS,
+                seen.range.1 + PREFETCH_MARGIN_SECONDS,
+            );
+            queue_prefetch(database, self.row, id, around, self.now)?;
             Ok::<_, AcquireError>(id)
         })
     }
@@ -398,7 +403,8 @@ impl Pass<'_> {
             })?;
             let subject = format!("change:{}:confirmed", change.id);
             database.enqueue_notification(CHANGE, &subject, &body, now)?;
-            hold_cycle(database, row, new_version, closing.start, closing.period)
+            hold_cycle(database, row, new_version, closing.start, closing.period)?;
+            queue_new_regions(database, row, change.id, &closing.diff.regions, now)
         })?;
         tracing::info!(
             stream = row.id,
@@ -438,17 +444,18 @@ fn current_or_first_version(
     Ok(database.current_version(program)?)
 }
 
-/// Queues the video of a change, when its audio is stored to place it.
+/// Queues the video of a stretch of a change, in stream time, when its audio is stored to
+/// place it.
 fn queue_prefetch(
     database: &Database,
     row: &StreamRow,
     change: i64,
-    seen: Seen,
+    (from, to): (f64, f64),
     now: i64,
 ) -> Result<(), AcquireError> {
     let audio = row.stream.audio_itag;
-    let first = database.fragment_at_time(row.id, audio, seen.range.0 - PREFETCH_MARGIN_SECONDS)?;
-    let last = database.fragment_at_time(row.id, audio, seen.range.1 + PREFETCH_MARGIN_SECONDS)?;
+    let first = database.fragment_at_time(row.id, audio, from)?;
+    let last = database.fragment_at_time(row.id, audio, to)?;
     if let (Some(first), Some(last), Some(_)) = (first, last, row.stream.video_itag) {
         let target = PrefetchTarget {
             stream: row.stream.video_id.clone(),
@@ -459,6 +466,27 @@ fn queue_prefetch(
         database.enqueue_job(&target.job()?, now)?;
     }
     Ok(())
+}
+
+/// Queues the video of each new region where it first aired, with the margins the boundary
+/// editor looks at, as the prefetch at the signal may not reach a region that aired later.
+fn queue_new_regions(
+    database: &Database,
+    row: &StreamRow,
+    change: i64,
+    regions: &[Region],
+    now: i64,
+) -> Result<(), AcquireError> {
+    regions
+        .iter()
+        .filter(|region| region.class == RegionClass::New)
+        .try_for_each(|region| {
+            let around = (
+                region.start - CANDIDATE_MARGIN_SECONDS,
+                region.end + CANDIDATE_MARGIN_SECONDS,
+            );
+            queue_prefetch(database, row, change, around, now)
+        })
 }
 
 fn with_later_signal(
@@ -784,6 +812,72 @@ mod tests {
             &cycle[PERIOD / 2 + 3_000..],
         ]
         .concat()
+    }
+
+    /// Records an audio fragment for every envelope row stored so far, one a row.
+    fn store_audio(fixture: &Fixture) {
+        let seconds = ROW_BINS as f64 / BIN_RATE;
+        let database = lock(&fixture.database).unwrap();
+        for sq in 1..fixture.next_sq {
+            database
+                .put_fragment(&dalsegno_store::fragments::FragmentRow {
+                    stream_id: fixture.row.id,
+                    itag: fixture.row.stream.audio_itag,
+                    sq,
+                    stream_time: (sq - 1) as f64 * seconds,
+                    duration: seconds,
+                    size: 1,
+                    fetched_at: 0,
+                })
+                .unwrap();
+        }
+    }
+
+    fn prefetches(fixture: &Fixture) -> Vec<PrefetchTarget> {
+        let database = lock(&fixture.database).unwrap();
+        let mut statement = database
+            .connection()
+            .prepare("SELECT target FROM jobs WHERE kind = 'prefetch' ORDER BY id")
+            .unwrap();
+        statement
+            .query_map([], |row| row.get::<_, String>(0))
+            .unwrap()
+            .map(|target| PrefetchTarget::parse(&target.unwrap()).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn a_confirmed_change_prefetches_each_new_region_where_it_first_aired() {
+        let mut fixture = Fixture::new();
+        let cycle = noise(14, PERIOD);
+        fixture.store(&[&cycle[..], &cycle, &cycle].concat());
+        fixture.pass();
+        let changed = inserted(&cycle, 15);
+        fixture.store(&changed);
+        store_audio(&fixture);
+        fixture.pass().opened.expect("a change");
+        fixture.store(&[&changed[..], &changed].concat());
+        store_audio(&fixture);
+
+        let confirmed = fixture.pass().confirmed.expect("a confirmation");
+
+        let (start, end): (f64, f64) = lock(&fixture.database)
+            .unwrap()
+            .connection()
+            .query_row(
+                "SELECT start_time, end_time FROM change_regions WHERE class = 'new'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        let seconds = ROW_BINS as f64 / BIN_RATE;
+        let sq_at = |time: f64| (time / seconds).floor() as u64 + 1;
+        let targets = prefetches(&fixture);
+        assert_eq!(targets.len(), 2, "{targets:?}");
+        let region = &targets[1];
+        assert_eq!(region.change, confirmed);
+        assert_eq!(region.first, sq_at(start - CANDIDATE_MARGIN_SECONDS));
+        assert_eq!(region.last, sq_at(end + CANDIDATE_MARGIN_SECONDS));
     }
 
     #[test]
