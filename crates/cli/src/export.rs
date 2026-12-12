@@ -19,6 +19,7 @@ pub(crate) struct ExportOptions {
     pub(crate) description: Option<String>,
     pub(crate) poster: Option<f64>,
     pub(crate) override_air_time: bool,
+    pub(crate) accept_length: bool,
     pub(crate) no_publish: bool,
 }
 
@@ -39,6 +40,7 @@ fn export_body(options: &ExportOptions) -> Value {
                 "override_air_time".to_string(),
                 json!(options.override_air_time),
             ),
+            ("accept_length".to_string(), json!(options.accept_length)),
             ("publish".to_string(), json!(!options.no_publish)),
         ])
         .collect();
@@ -100,6 +102,7 @@ mod tests {
                 "artist": "Someone",
                 "poster_seconds": 42.0,
                 "override_air_time": false,
+                "accept_length": false,
                 "publish": false,
             })
         );

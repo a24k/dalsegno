@@ -83,8 +83,9 @@ silence goes with the nearest match, and a stretch may wrap the later held cycle
 `{"state": "unplaced", "reason"}` with `reshaped` (a later change removed its start or end),
 `other_stream`, `not_followed` or `no_new_version`. Regions also carry `match_version`. `GET /changes/{id}/diff` gives two bars, `old` and `new`, each from the
 start of its cycle with its `period`, the regions in each with their IDs and the
-`video_boundaries` that fall inside them, and the self-`checks`; a provisional change has no
-`new` bar. `POST /changes/{id}/dismiss` closes a provisional or confirmed change, answers with
+`video_boundaries` that fall inside them, and the self-`checks`. The old bar's regions carry the
+video boundaries of the change that made the old version, projected into its cycle; they are song
+boundaries. A provisional change has no `new` bar. `POST /changes/{id}/dismiss` closes a provisional or confirmed change, answers with
 the change as `GET` does and lets its holds lapse 7 days later; a change already closed is a
 `409`. A clip is a draft from its first selection until it is exported, under one ID. `POST
 /clips` takes `change`, `kind` (`cycle` or `addition`), `start` and `end` in stream time and
@@ -123,14 +124,16 @@ the `proposal` for a draft, the export `job` waiting or running for the clip, an
 `description` tags (the date is the program's content date or else the name's date in Japan, and
 a cycle without a program description says it is the whole loop, from when and how long), an
 addition's `poster_seconds`, the cut's `start` and `duration`, the
-`named_at` moment in Unix seconds, a cycle's `air` check (`from`, `until`, `passes`) and whether
-the name is already taken. `POST /clips/{id}/export` takes any of `name`, `artist`, `date`,
-`description`, `poster_seconds`, `override_air_time` and `publish` (default `true`), checks that
+`named_at` moment in Unix seconds, a cycle's `air` check (`from`, `until`, `passes`), a cycle's
+`period` (the period a cycle should last, in seconds: the measured one when it is current for the
+clip's start, else the version's; `null` for an addition) and whether the name is already taken. `POST /clips/{id}/export` takes any of `name`, `artist`, `date`,
+`description`, `poster_seconds`, `override_air_time`, `accept_length` and `publish` (default `true`), checks that
 the export can succeed, queues one `export` job and answers `202` as `GET` does, with the job.
 A bad name, tag or poster time is a `400`. A poster time outside the cut, a taken name
 (`name_taken`), a job already waiting
 (`export_running`), publishing with no library, a cycle outside its air time without the
-override, and a clip already in the library are each a `409`. The job holds the cut's fragments,
+override, a cycle more than 1 s off its `period` without `accept_length`, and a clip already in
+the library are each a `409`. The job holds the cut's fragments,
 fetches what is missing, builds the folder in the work area and turns the draft into an exported
 clip, keeping both boundaries with the candidates offered for them (FR-E14). With `publish` it
 then moves the folder into the library and asks Plex, and a second `POST` with `publish` moves a
@@ -174,7 +177,7 @@ dalsegno clip     --change <change> --region <region> --latest
 dalsegno clip     <clip> [--kind <k>] [--from <s>] [--to <s>]
 dalsegno refine   <clip>
 dalsegno export   <clip> [--name <n>] [--artist <a>] [--date <d>] [--description <d>]
-                  [--poster <s>] [--override-air-time] [--no-publish]
+                  [--poster <s>] [--override-air-time] [--accept-length] [--no-publish]
 dalsegno doctor   [--stream <id>]
 dalsegno set      [<key>=<value>]... [--reset <key>]...
 dalsegno set      --stream <id> title=<title>

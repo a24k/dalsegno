@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { blockers, type ExportForm } from '../../lib/export'
+  import { offText } from '../../lib/cycle'
+  import { blockers, needsLengthAccepted, proposalOff, type ExportForm } from '../../lib/export'
   import { clock, inJapan } from '../../lib/format'
   import type { ExportProposal } from '../../lib/types'
   import PosterFrame from './PosterFrame.svelte'
@@ -21,6 +22,7 @@
   } = $props()
 
   const reasons = $derived(blockers(proposal, form, library))
+  const off = $derived(proposalOff(proposal))
   const isNameUnchanged = $derived(form.name.trim() === proposal.name)
 
   function onsubmit(event: SubmitEvent): void {
@@ -31,8 +33,19 @@
 
 <form {onsubmit}>
   <p>
-    Length {clock(proposal.duration)}. The name refers to {inJapan(proposal.named_at * 1000)}.
+    Length {clock(proposal.duration)}{#if off !== null}, {offText(off)}{/if}. The name refers to
+    {inJapan(proposal.named_at * 1000)}.
   </p>
+  {#if needsLengthAccepted(proposal)}
+    <p role="alert">
+      The cycle is not one period long, so part of it repeats or is missing. Fit its edges in the
+      editor, or export it as it is.
+    </p>
+    <label>
+      <input type="checkbox" bind:checked={form.acceptLength} />
+      Export this length
+    </label>
+  {/if}
   <div class="field wide">
     <label for="export-name">Name</label>
     <input id="export-name" type="text" bind:value={form.name} />

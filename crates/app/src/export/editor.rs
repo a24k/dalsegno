@@ -238,7 +238,7 @@ impl Library {
         )
     }
 
-    fn period_report(&self, clip: i64) -> Option<PeriodReport> {
+    pub(crate) fn period_report(&self, clip: i64) -> Option<PeriodReport> {
         read_json(&self.clip_work(clip).join(PERIOD_FILE))
     }
 

@@ -642,13 +642,19 @@ div[role='status'] > p {
   [data-state='backfilling'],
   [data-state='queued'],
   [data-state='running'],
-  [data-state='provisional']
+  [data-state='provisional'],
+  [data-state='linked']
 ) {
   background: var(--busy-bg);
   color: var(--busy);
 }
 
-.state:is([data-state='confirmed'], [data-state='draft'], [data-state='unsaved']) {
+.state:is(
+  [data-state='confirmed'],
+  [data-state='draft'],
+  [data-state='unsaved'],
+  [data-state='off']
+) {
   background: var(--warn-bg);
   color: var(--warn);
 }

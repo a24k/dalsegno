@@ -312,6 +312,8 @@ export interface ExportProposal {
   /** Unix seconds of the moment the name refers to. */
   named_at: number
   air: AirCheck | null
+  /** The period a cycle should last, in seconds; null for an addition. */
+  period: number | null
   name_taken: boolean
 }
 
@@ -334,5 +336,6 @@ export interface ExportRequest {
   description?: string
   poster_seconds?: number
   override_air_time?: boolean
+  accept_length?: boolean
   publish?: boolean
 }

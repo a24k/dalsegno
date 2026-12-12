@@ -1,5 +1,6 @@
 // Pure helpers of the export screen: the form, the request it makes and what blocks it.
 
+import { isOffPeriod } from './cycle'
 import type { ExportProposal, ExportRequest } from './types'
 
 /** What the person edits before a clip is exported. */
@@ -10,6 +11,7 @@ export interface ExportForm {
   description: string
   posterSeconds: number | null
   overrideAirTime: boolean
+  acceptLength: boolean
   publish: boolean
 }
 
@@ -22,6 +24,7 @@ export function formFromProposal(proposal: ExportProposal, library: boolean): Ex
     description: proposal.description,
     posterSeconds: proposal.poster_seconds,
     overrideAirTime: false,
+    acceptLength: false,
     publish: library,
   }
 }
@@ -31,10 +34,22 @@ function isNameUnchanged(proposal: ExportProposal, form: ExportForm): boolean {
   return form.name.trim() === proposal.name
 }
 
-/** The request for a form: only the text that differs from the proposal, and the two flags. */
+/** How much longer than its period a cycle is; none for an addition or an unknown period. */
+export function proposalOff(proposal: ExportProposal): number | null {
+  return proposal.period === null ? null : proposal.duration - proposal.period
+}
+
+/** Whether a cycle is far enough off its period that the person must accept its length. */
+export function needsLengthAccepted(proposal: ExportProposal): boolean {
+  const off = proposalOff(proposal)
+  return off !== null && isOffPeriod(off)
+}
+
+/** The request for a form: only the text that differs from the proposal, and the flags. */
 export function exportBody(proposal: ExportProposal, form: ExportForm): ExportRequest {
   const body: ExportRequest = {
     override_air_time: form.overrideAirTime,
+    accept_length: form.acceptLength,
     publish: form.publish,
   }
   if (!isNameUnchanged(proposal, form)) {
@@ -66,6 +81,9 @@ export function blockers(proposal: ExportProposal, form: ExportForm, library: bo
   }
   if (proposal.air !== null && !proposal.air.passes && !form.overrideAirTime) {
     reasons.push('The cut leaves the time its version was on air. Tick "Export anyway".')
+  }
+  if (needsLengthAccepted(proposal) && !form.acceptLength) {
+    reasons.push('The cycle is not one period long. Tick "Export this length".')
   }
   if (form.publish && !library) {
     reasons.push('No library is set, so the clip cannot be moved into it.')

@@ -74,6 +74,9 @@ jobs:
         working-directory: web
       - run: npm run build
         working-directory: web
+      # The runner's Microsoft package sources fail now and then, and nothing here uses them.
+      - name: Drop the Microsoft package sources
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft* /etc/apt/sources.list.d/azure*
       - name: ffmpeg, which the service and the seed of the flows run
         run: sudo apt-get update && sudo apt-get install --yes ffmpeg
       - run: cargo build --locked --package dalsegno --package dalsegno-e2e-seed
