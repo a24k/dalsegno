@@ -84,7 +84,26 @@
   font-size: 0.75rem;
   text-align: left;
   white-space: nowrap;
+  /* A narrow block shows what of its label fits; the chip says the rest. */
+  text-overflow: ellipsis;
   cursor: pointer;
+}
+
+/* The whole of a block's region, above it, while it is pointed at or focused. */
+.chip {
+  position: absolute;
+  bottom: calc(100% + 0.25rem);
+  z-index: 2;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
+  color: var(--fg);
+  font-size: 0.75rem;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateX(-50%);
 }
 
 .block[data-class='new'] {
