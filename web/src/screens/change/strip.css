@@ -51,6 +51,11 @@
   height: 0.5rem;
 }
 
+/* The label at the start sits after its tick, so it stays inside the card. */
+.tick:first-child span {
+  transform: none;
+}
+
 .tick span {
   position: absolute;
   bottom: 0.5rem;
@@ -70,6 +75,9 @@
   overflow: hidden;
   padding: 0 0.25rem;
   border: 1px solid var(--fg);
+  /* A block is part of the bar, so it neither stands up nor moves like a button. */
+  box-shadow: none;
+  transform: none;
   background: var(--class-existing);
   color: var(--block-ink);
   font: inherit;

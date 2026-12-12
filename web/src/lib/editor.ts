@@ -69,6 +69,38 @@ export function span(window: Interval, interval: Interval): { left: number; widt
   return { left: ((start - window.start) / length) * 100, width: ((end - start) / length) * 100 }
 }
 
+/** A mark on the seek bar's time axis: where it goes in percent, and its label if it has one. */
+export interface WindowTick {
+  left: number
+  label: string | null
+}
+
+/** Steps for the seek bar's marks, in seconds; the finest that gives few enough marks wins. */
+const TICK_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600]
+const COARSEST_STEP = 600
+const MOST_STEPS = 12
+/** Every this many marks carries a label, so the labels do not crowd. */
+const LABEL_EVERY = 3
+
+/** The time axis of a seek bar, counted from the window start as `m:ss`. */
+export function windowTicks(window: Interval): WindowTick[] {
+  const length = window.end - window.start
+  if (length <= 0) {
+    return []
+  }
+  const step = TICK_STEPS.find((candidate) => length / candidate <= MOST_STEPS) ?? COARSEST_STEP
+  const count = Math.floor(length / step)
+  return Array.from({ length: count + 1 }, (_, index) => ({
+    left: ((index * step) / length) * 100,
+    label: index % LABEL_EVERY === 0 ? minutesAndSeconds(index * step) : null,
+  }))
+}
+
+function minutesAndSeconds(seconds: number): string {
+  const minutes = Math.floor(seconds / 60)
+  return `${minutes}:${String(Math.round(seconds % 60)).padStart(2, '0')}`
+}
+
 /** The stream time under a click at `ratio` (0 to 1) of the track. */
 export function timeAtRatio(window: Interval, ratio: number): number {
   const clamped = Math.min(1, Math.max(0, ratio))

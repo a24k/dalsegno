@@ -20,38 +20,40 @@
 
 <FeedbackMessages {feedback} />
 
-<ListState list={streams} empty="No streams yet. Add one below.">
-  {#snippet children(items)}
-    <table>
-      <thead>
-        <tr>
-          <th scope="col">Stream</th>
-          <th scope="col">Video ID</th>
-          <th scope="col">State</th>
-          <th scope="col">Period</th>
-          <th scope="col">Holes</th>
-          <th scope="col"><span class="visually-hidden">Actions</span></th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each items as stream (stream.id)}
+<section aria-label="Stream list">
+  <ListState list={streams} empty="No streams yet. Add one below.">
+    {#snippet children(items)}
+      <table>
+        <thead>
           <tr>
-            <th scope="row"><a href="/streams/{stream.id}">{stream.title}</a></th>
-            <td>{stream.video_id}</td>
-            <td>
-              <span class="state" data-state={stream.state}>{stream.state}</span>
-              {#if stream.state_reason}({stream.state_reason}){/if}
-            </td>
-            <td>{period(stream.period)}</td>
-            <td>{holes(stream.open_fragments, stream.lost_fragments)}</td>
-            <td>
-              <StreamControls {stream} {feedback} changed={() => void streams.load()} />
-            </td>
+            <th scope="col">Stream</th>
+            <th scope="col">Video ID</th>
+            <th scope="col">State</th>
+            <th scope="col">Period</th>
+            <th scope="col">Holes</th>
+            <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
-        {/each}
-      </tbody>
-    </table>
-  {/snippet}
-</ListState>
+        </thead>
+        <tbody>
+          {#each items as stream (stream.id)}
+            <tr>
+              <th scope="row"><a href="/streams/{stream.id}">{stream.title}</a></th>
+              <td>{stream.video_id}</td>
+              <td>
+                <span class="state" data-state={stream.state}>{stream.state}</span>
+                {#if stream.state_reason}({stream.state_reason}){/if}
+              </td>
+              <td>{period(stream.period)}</td>
+              <td>{holes(stream.open_fragments, stream.lost_fragments)}</td>
+              <td>
+                <StreamControls {stream} {feedback} changed={() => void streams.load()} />
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    {/snippet}
+  </ListState>
+</section>
 
 <AddStream added={() => void streams.load()} />

@@ -46,16 +46,22 @@ fn reason_text(reason: Option<&str>) -> &'static str {
     }
 }
 
+/// A length change within this is the edges' own uncertainty, not a change, so it is not shown.
+/// It matches the edge tolerance of the lineage carry.
+const LENGTH_TOLERANCE_SECONDS: f64 = 3.0;
+
 fn latest_text(region: &Value) -> String {
     let latest = &region["latest"];
     if latest["state"] == "placed" {
         let changed = if latest["changed_inside"].as_bool().unwrap_or(false) {
             let first = number(region, "end") - number(region, "start");
             let now = number(latest, "end") - number(latest, "start");
-            format!(
-                "; a later change altered its inside, {:+.1} s long",
-                now - first
-            )
+            let difference = now - first;
+            if difference.abs() > LENGTH_TOLERANCE_SECONDS {
+                format!("; a later change altered its inside, {difference:+.1} s long")
+            } else {
+                "; a later change altered its inside".to_owned()
+            }
         } else {
             String::new()
         };
@@ -146,6 +152,18 @@ mod tests {
              \x20 region 4  300.0..400.0 s  video partly stored, first airing not dated\n\
              \x20   latest cycle 9300.0..9395.9 s (version 4); a later change altered its inside, \
              -4.1 s long\n"
+        );
+    }
+
+    #[test]
+    fn a_part_altered_inside_at_the_same_length_gives_no_length() {
+        let region = json!({ "start": 100.0, "end": 160.0,
+            "latest": { "state": "placed", "start": 9100.0, "end": 9159.98, "version": 4,
+                        "changed_inside": true } });
+
+        assert_eq!(
+            latest_text(&region),
+            "latest cycle 9100.0..9160.0 s (version 4); a later change altered its inside"
         );
     }
 

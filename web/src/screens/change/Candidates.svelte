@@ -29,15 +29,35 @@
   {#if candidates.length === 0}
     <p>No clip is suggested for this change.</p>
   {:else}
-    <ul>
-      {#each candidates as candidate (candidate.label)}
-        <li>
-          {candidate.label}, {candidate.kind}, {clock(candidate.end - candidate.start)}
-          <button type="button" onclick={() => make(candidate)}>
-            Make clip: {candidate.label}
-          </button>
-        </li>
-      {/each}
-    </ul>
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Clip</th>
+          <th scope="col">Kind</th>
+          <th scope="col">Length</th>
+          <th scope="col"><span class="visually-hidden">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {#each candidates as candidate (candidate.label)}
+          <tr>
+            <th scope="row">{candidate.label}</th>
+            <td>{candidate.kind}</td>
+            <td>{clock(candidate.end - candidate.start)}</td>
+            <td>
+              <!-- The visible words start the name, so the button is found by what it says. -->
+              <button
+                type="button"
+                class="primary"
+                aria-label="Make clip: {candidate.label}"
+                onclick={() => make(candidate)}
+              >
+                Make clip
+              </button>
+            </td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
   {/if}
 </section>

@@ -13,6 +13,7 @@ import {
   timecode,
   toStreamTime,
   toVideoTime,
+  windowTicks,
 } from './editor'
 import type { EdgeReport, Job } from './types'
 
@@ -82,6 +83,35 @@ describe('span', () => {
   test('cuts an interval to the window and drops one outside it', () => {
     expect(span(WINDOW, { start: 90, end: 110 })).toEqual({ left: 0, width: 25 })
     expect(span(WINDOW, { start: 150, end: 160 })).toBeNull()
+  })
+})
+
+describe('windowTicks', () => {
+  test('marks a two-minute window every 10 s and labels every 30 s from its start', () => {
+    const marks = windowTicks({ start: 1_140, end: 1_260 })
+
+    expect(marks).toHaveLength(13)
+    expect(marks[3]).toEqual({ left: 25, label: '0:30' })
+    expect(marks.filter((mark) => mark.label !== null).map((mark) => mark.label)).toEqual([
+      '0:00',
+      '0:30',
+      '1:00',
+      '1:30',
+      '2:00',
+    ])
+  })
+
+  test('uses a finer step for a short window and none for an empty one', () => {
+    expect(windowTicks({ start: 0, end: 30 }).map((mark) => mark.left)).toEqual([
+      0,
+      (5 / 30) * 100,
+      (10 / 30) * 100,
+      50,
+      (20 / 30) * 100,
+      (25 / 30) * 100,
+      100,
+    ])
+    expect(windowTicks({ start: 10, end: 10 })).toEqual([])
   })
 })
 

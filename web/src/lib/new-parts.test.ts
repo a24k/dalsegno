@@ -114,6 +114,17 @@ describe('changedInsideText', () => {
     )
   })
 
+  test('gives no length when the part kept its length', () => {
+    const altered: Region = {
+      ...placed,
+      latest: { state: 'placed', start: 9_100, end: 9_159.98, version: 4, changed_inside: true },
+    }
+
+    expect(changedInsideText(altered)).toBe(
+      'A later change altered its inside, so check the clip in the boundary editor',
+    )
+  })
+
   test('says nothing of a part that came through whole or has no place', () => {
     expect(changedInsideText(placed)).toBeNull()
     expect(

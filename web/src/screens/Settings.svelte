@@ -148,7 +148,7 @@
         <p class="muted">Default {view.operational.concurrency.default}.</p>
         {#if view.operational.concurrency.overridden}
           <button type="button" onclick={() => useDefault('concurrency')}>
-            Use the default for requests in flight
+            Use the default<span class="visually-hidden"> for requests in flight</span>
           </button>
         {/if}
       </div>
@@ -158,7 +158,7 @@
         <p class="muted">Default {view.operational.requests_per_second.default}.</p>
         {#if view.operational.requests_per_second.overridden}
           <button type="button" onclick={() => useDefault('requests_per_second')}>
-            Use the default for request starts
+            Use the default<span class="visually-hidden"> for request starts</span>
           </button>
         {/if}
       </div>
@@ -170,7 +170,7 @@
         <p class="muted">Default {view.operational.daily_summary.default}.</p>
         {#if view.operational.daily_summary.overridden}
           <button type="button" onclick={() => useDefault('daily_summary')}>
-            Use the default for the daily summary
+            Use the default<span class="visually-hidden"> for the daily summary</span>
           </button>
         {/if}
       </fieldset>
@@ -254,15 +254,22 @@
     </dl>
     {#if report.resolution.length > 0}
       <h3>URL resolution</h3>
-      <ul>
-        {#each report.resolution as check (check.family)}
-          <li>
-            {check.family}: {check.resolved
-              ? 'resolved'
-              : `failed, ${check.error ?? 'no reason given'}`}
-          </li>
-        {/each}
-      </ul>
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Family</th>
+            <th scope="col">Result</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each report.resolution as check (check.family)}
+            <tr>
+              <th scope="row">{check.family}</th>
+              <td>{check.resolved ? 'resolved' : `failed, ${check.error ?? 'no reason given'}`}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
     {/if}
     {#if doctor.probe}
       <h3>Probe</h3>

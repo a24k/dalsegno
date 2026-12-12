@@ -33,7 +33,7 @@
   <p>
     Length {clock(proposal.duration)}. The name refers to {inJapan(proposal.named_at * 1000)}.
   </p>
-  <div>
+  <div class="field wide">
     <label for="export-name">Name</label>
     <input id="export-name" type="text" bind:value={form.name} />
     <p class="muted">
@@ -44,15 +44,15 @@
       {/if}
     </p>
   </div>
-  <div>
+  <div class="field">
     <label for="export-artist">Artist</label>
     <input id="export-artist" type="text" bind:value={form.artist} />
   </div>
-  <div>
+  <div class="field">
     <label for="export-date">Date</label>
     <input id="export-date" type="text" bind:value={form.date} />
   </div>
-  <div>
+  <div class="field wide">
     <label for="export-description">Description</label>
     <textarea id="export-description" rows="3" bind:value={form.description}></textarea>
   </div>

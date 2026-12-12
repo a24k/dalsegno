@@ -66,9 +66,12 @@
             {#if altered}
               <p role="note">{altered}.</p>
             {/if}
-            <button type="button" onclick={() => makeLatest(latest)}>
-              Make clip from the latest cycle
-            </button>
+            <div class="actions">
+              <span class="note">From the latest cycle</span>
+              <button type="button" class="primary" onclick={() => makeLatest(latest)}>
+                Make clip<span class="visually-hidden"> from the latest cycle</span>
+              </button>
+            </div>
           {:else if part.latest?.state === 'unplaced'}
             <p>Not in the latest cycle: {unplacedText(part.latest.reason)}.</p>
           {/if}
@@ -85,7 +88,7 @@
   }
 
   .parts li + li {
-    border-top: 1px solid var(--border, #ddd);
+    border-top: 1px solid var(--line);
     margin-top: 0.75rem;
     padding-top: 0.75rem;
   }

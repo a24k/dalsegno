@@ -27,7 +27,9 @@
 {#if builtOnly}
   <p>The clip is built but still in the work area, not in the library.</p>
   {#if library}
-    <button type="button" onclick={publish}>Move into the library</button>
+    <div class="actions">
+      <button type="button" class="primary" onclick={publish}>Move into the library</button>
+    </div>
   {:else}
     <p class="muted">No library is set, so the clip can only be built.</p>
   {/if}

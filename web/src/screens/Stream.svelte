@@ -35,7 +35,9 @@
       {#if stream.state_reason}({stream.state_reason}){/if}
       <span class="muted">Video ID {stream.video_id}</span>
     </p>
-    <StreamControls {stream} {feedback} changed={(next) => void detail.show(next)} />
+    <div class="actions">
+      <StreamControls {stream} {feedback} changed={(next) => void detail.show(next)} />
+    </div>
   </section>
   <section aria-labelledby="title-heading">
     <h2 id="title-heading">Title</h2>

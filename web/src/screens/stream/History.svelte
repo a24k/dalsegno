@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ago } from '../../lib/format'
+  import { ago, timeLeft } from '../../lib/format'
   import type { Change, Version } from '../../lib/types'
 
   let { versions, changes, now }: { versions: Version[]; changes: Change[]; now: number } = $props()
@@ -45,14 +45,25 @@
   {#if changes.length === 0}
     <p>No change has been found yet.</p>
   {:else}
-    <ul>
-      {#each changes as change (change.id)}
-        <li>
-          <a href="/changes/{change.id}">Change {change.id}</a>
-          <span class="state" data-state={change.state}>{change.state}</span>
-          <span class="muted">{ago(change.detected_at, now)}</span>
-        </li>
-      {/each}
-    </ul>
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Change</th>
+          <th scope="col">State</th>
+          <th scope="col">Seen</th>
+          <th scope="col">DVR</th>
+        </tr>
+      </thead>
+      <tbody>
+        {#each changes as change (change.id)}
+          <tr>
+            <th scope="row"><a href="/changes/{change.id}">Change {change.id}</a></th>
+            <td><span class="state" data-state={change.state}>{change.state}</span></td>
+            <td>{ago(change.detected_at, now)}</td>
+            <td>{timeLeft(change.dvr_deadline_at, now)}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
   {/if}
 </section>

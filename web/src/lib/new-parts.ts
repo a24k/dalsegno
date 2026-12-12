@@ -74,12 +74,21 @@ export function changedInsideText(region: Region): string | null {
     return null
   }
   const difference = latest.end - latest.start - (region.end - region.start)
+  if (Math.abs(difference) <= LENGTH_TOLERANCE_SECONDS) {
+    return 'A later change altered its inside, so check the clip in the boundary editor'
+  }
   const sign = difference < 0 ? '−' : '+'
   return (
     `A later change altered its inside (${sign}${Math.abs(difference).toFixed(1)} s), ` +
     'so check the clip in the boundary editor'
   )
 }
+
+/**
+ * A length change within this is the edges' own uncertainty, not a change, so it is not shown.
+ * It matches the edge tolerance of the lineage carry.
+ */
+const LENGTH_TOLERANCE_SECONDS = 3
 
 /** The body of `POST /clips` for a new part cut from the latest cycle. */
 export function latestClipBody(

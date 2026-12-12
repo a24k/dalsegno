@@ -1,27 +1,81 @@
+/*
+ * One look for every screen. The tokens come first; element defaults use :where() so a
+ * screen's own class (a strip block, a seek bar) always wins over them.
+ */
+
 :root {
+  /* Colour */
   --bg: #ffffff;
+  --page: #f1f3f6;
+  --card: #ffffff;
+  --surface: #f4f5f7;
   --fg: #1b1d21;
   --muted: #5b6270;
   --line: #d9dce1;
+  --line-strong: #a9afb9;
   --accent: #1f5fbf;
+  --accent-ink: #ffffff;
   --focus: #b35c00;
   --alert: #b3261e;
+  --alert-bg: #fbeceb;
+  --warn: #8a5300;
+  --warn-bg: #fdf3e1;
+  --ok: #1d6b33;
+  --ok-bg: #e7f4ea;
+  --busy: #1f5fbf;
+  --busy-bg: #e8f0fb;
+
+  /* Spacing */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+
+  /* Type */
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.75rem;
+  --font: system-ui, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  /* Shape */
+  --radius: 0.375rem;
+  --page-width: 80rem;
+
   color-scheme: light dark;
-  font-family: system-ui, sans-serif;
+  font-family: var(--font);
+  font-size: var(--text-base);
   line-height: 1.5;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #15171a;
+    --page: #131518;
+    --card: #1c1f23;
+    --surface: #262a30;
     --fg: #e8eaed;
     --muted: #a3a9b3;
     --line: #2e3238;
+    --line-strong: #4a505a;
     --accent: #7fb0ff;
+    --accent-ink: #10213d;
     --focus: #ffb35c;
     --alert: #ff8a80;
+    --alert-bg: #3a1d1b;
+    --warn: #f2c26b;
+    --warn-bg: #352a14;
+    --ok: #7fd394;
+    --ok-bg: #16301e;
+    --busy: #7fb0ff;
+    --busy-bg: #18263b;
   }
 }
+
+/* Page */
 
 * {
   box-sizing: border-box;
@@ -29,12 +83,13 @@
 
 body {
   margin: 0;
-  background: var(--bg);
+  background: var(--page);
   color: var(--fg);
 }
 
 a {
   color: var(--accent);
+  text-underline-offset: 0.15em;
 }
 
 :focus-visible {
@@ -48,96 +103,158 @@ a {
 }
 
 .skip:focus {
-  left: 1rem;
-  top: 1rem;
+  left: var(--space-4);
+  top: var(--space-4);
+  z-index: 1;
+  padding: var(--space-2) var(--space-3);
+  background: var(--bg);
 }
 
 header {
   display: flex;
   flex-wrap: wrap;
-  gap: 1rem 2rem;
+  gap: var(--space-3) var(--space-6);
   align-items: center;
-  padding: 0.75rem 1rem;
+  padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--line);
+  background: var(--card);
 }
 
 .brand {
   font-weight: 700;
+  font-size: var(--text-lg);
   color: var(--fg);
   text-decoration: none;
 }
 
 .identity {
   display: flex;
-  gap: 0.5rem;
+  gap: var(--space-2);
   align-items: baseline;
 }
 
 .version {
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
 }
 
 nav ul {
   display: flex;
   flex-wrap: wrap;
-  gap: 1rem;
+  gap: var(--space-1) var(--space-2);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+nav a {
+  display: inline-block;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius);
+  text-decoration: none;
+}
+
+nav a:hover {
+  background: var(--busy-bg);
+}
+
 /* The current page is underlined and bold, not only coloured. */
 nav a[aria-current='page'] {
   font-weight: 700;
+  text-decoration: underline;
   text-decoration-thickness: 3px;
-}
-
-main {
-  padding: 1rem;
 }
 
 .live {
   margin: 0 0 0 auto;
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
 }
 
-section {
-  margin-block: 1.5rem;
+.live[data-connected='false'] {
+  color: var(--warn);
+  font-weight: 600;
 }
 
-table {
-  border-collapse: collapse;
-  width: 100%;
+main {
+  max-width: var(--page-width);
+  margin-inline: auto;
+  padding: var(--space-4) var(--space-4) var(--space-6);
 }
 
-th,
-td {
-  padding: 0.375rem 0.5rem;
+main:focus {
+  outline: none;
+}
+
+/* Type */
+
+h1 {
+  margin: var(--space-2) 0 var(--space-4);
+  font-size: var(--text-xl);
+  line-height: 1.2;
+}
+
+h2 {
+  margin: 0 0 var(--space-3);
+  padding-bottom: var(--space-1);
   border-bottom: 1px solid var(--line);
-  text-align: left;
-  vertical-align: top;
+  font-size: var(--text-lg);
+  line-height: 1.3;
 }
 
-thead th {
-  font-size: 0.875rem;
-  color: var(--muted);
+/* A heading with a link beside it, such as to the full list; the pair carries the rule. */
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 0 0 var(--space-3);
+  padding-bottom: var(--space-1);
+  border-bottom: 1px solid var(--line);
 }
 
-/* A state is a word in a box, so it does not rest on colour. */
-.state {
-  display: inline-block;
-  padding: 0 0.375rem;
-  border: 1px solid currentColor;
-  border-radius: 0.25rem;
-  font-size: 0.875rem;
+.heading > h2 {
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
-.state[data-state='error'],
-.state[data-state='failed'] {
-  color: var(--alert);
-  font-weight: 700;
+h3 {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: var(--text-base);
+}
+
+/* Each section of a screen is a card on the page; a section inside one is not. */
+main section {
+  margin-block: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius) * 2);
+  background: var(--card);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+}
+
+main section > :first-child {
+  margin-top: 0;
+}
+
+main section > :last-child {
+  margin-bottom: 0;
+}
+
+main section section {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+code,
+kbd,
+samp {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
 }
 
 .muted {
@@ -145,15 +262,165 @@ thead th {
 }
 
 .why {
-  margin: 0.25rem 0 0;
+  margin: var(--space-1) 0 0;
 }
 
-.jobs {
-  padding-left: 1.25rem;
+dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1) var(--space-4);
 }
+
+dt {
+  color: var(--muted);
+}
+
+dd {
+  margin: 0;
+}
+
+/* Tables */
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
+th,
+td {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+thead th {
+  background: var(--surface);
+  border-bottom-color: var(--line-strong);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+/* A row's name, a progress bar with its figure, and a button each stay on one line. */
+tbody th[scope='row'],
+td:has(> progress),
+td > button {
+  white-space: nowrap;
+}
+
+/* A row's actions sit at its right end. */
+td:has(> button, > a.button) {
+  text-align: right;
+}
+
+/* Several actions in one cell keep a gap between them. */
+.row-actions > * + * {
+  margin-left: var(--space-2);
+}
+
+tbody tr:hover {
+  background: var(--surface);
+}
+
+/* Forms */
 
 .field {
-  margin-block: 1rem;
+  margin-block: var(--space-4);
+}
+
+.field > label:first-child {
+  display: block;
+  margin-bottom: var(--space-1);
+}
+
+.field > p {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-sm);
+}
+
+/*
+ * A form of several fields lays them out side by side, as many to a row as fit; long text, a
+ * fieldset and the form's own button take a whole row.
+ */
+form:has(> .field) {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: var(--space-3) var(--space-4);
+  align-items: start;
+  margin-block: var(--space-3);
+}
+
+form:has(> .field) > :not(.field),
+form:has(> .field) > .wide {
+  grid-column: 1 / -1;
+}
+
+form:has(> .field) > .field {
+  margin: 0;
+}
+
+/* A grid keeps its children's margins, so the first one must not push the form down. */
+form:has(> .field) > :first-child {
+  margin-top: 0;
+}
+
+/* A form's own button ends it, at the right. */
+form:has(> .field) > button {
+  justify-self: end;
+}
+
+form:has(> .field)
+  > .field
+  > :where(input:not([type='checkbox'], [type='radio']), select, textarea) {
+  width: 100%;
+}
+
+/* A number or a time is short, so its box is too. */
+input:is([type='number'], [type='time']) {
+  max-width: 12rem;
+}
+
+/* A form of one field is one row: the field, then its button. */
+form:has(> .field):not(:has(> .field ~ .field)) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+}
+
+form:has(> .field):not(:has(> .field ~ .field)) > .field {
+  flex: 0 1 32rem;
+}
+
+form:has(> .field):not(:has(> .field ~ .field)) > :not(.field, button) {
+  flex-basis: 100%;
+}
+
+form:has(> .field):not(:has(> .field ~ .field)) > button {
+  margin-left: auto;
+}
+
+/* Something rarely needed stays folded until asked for. */
+details {
+  margin-block: var(--space-4);
+}
+
+summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+details[open] > summary {
+  margin-bottom: var(--space-2);
+}
+
+/* The two edges of a clip, one above the other. */
+.edges {
+  display: grid;
+  gap: var(--space-4);
+  margin-block: var(--space-4);
 }
 
 .field label,
@@ -161,20 +428,228 @@ legend {
   font-weight: 600;
 }
 
-dl {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 0.25rem 1rem;
+fieldset {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
 }
 
-dd {
-  margin: 0;
+legend {
+  padding-inline: var(--space-1);
+}
+
+:where(input:not([type='checkbox'], [type='radio']), select, textarea) {
+  max-width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+}
+
+:where(input[type='text'], input[type='url'], input:not([type]), textarea) {
+  width: 32rem;
+}
+
+:where(input[type='checkbox'], input[type='radio'], progress) {
+  accent-color: var(--accent);
+}
+
+/* A progress bar thick enough to read at a glance, the same in every browser. */
+progress {
+  appearance: none;
+  width: 12rem;
+  height: 1rem;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  vertical-align: middle;
+}
+
+progress::-webkit-progress-bar {
+  background: var(--surface);
+}
+
+progress::-webkit-progress-value {
+  background: var(--accent);
+}
+
+progress::-moz-progress-bar {
+  background: var(--accent);
+}
+
+/* Buttons */
+
+/*
+ * A button stands up from the page a little, and goes down when pressed. A link that does
+ * what a button does on a screen, such as opening the boundary editor, wears the same look as
+ * `a.button` and stays a link.
+ */
+:where(button, a.button) {
+  display: inline-block;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+  color: var(--fg);
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.25;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+:where(button, a.button):hover {
+  border-color: var(--accent);
+  background: var(--surface);
+}
+
+:where(button, a.button):active {
+  box-shadow: none;
+  transform: translateY(1px);
+}
+
+/*
+ * Three levels of button. Primary, filled: the action that moves the work on, so a form's own
+ * button and `.primary`. Plain: a helper beside it. Danger, red: one that stops or removes.
+ */
+:where(button[type='submit'], button.primary, a.button.primary) {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+:where(button[type='submit'], button.primary, a.button.primary):hover {
+  border-color: var(--accent);
+  background: var(--accent);
+  filter: brightness(1.1);
+}
+
+/* The link colour must not reach a link dressed as a button. */
+a.button {
+  color: var(--fg);
+}
+
+a.button.primary {
+  color: var(--accent-ink);
+}
+
+/* A button that removes or stops something says so in its text and in red. */
+:where(button.danger) {
+  border-color: var(--alert);
+  color: var(--alert);
+}
+
+:where(button):disabled {
+  opacity: 0.55;
+  box-shadow: none;
+  cursor: not-allowed;
+  filter: none;
+  transform: none;
+}
+
+/* A row of actions at the end of a section, at the right; a short note sits beside them. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  justify-content: flex-end;
+  align-items: center;
+  margin-block: var(--space-3) 0;
+}
+
+.actions > .note {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+/* Notices: a tinted box with a bar at the start, and the words carry the meaning. */
+
+[role='alert'],
+[role='note'],
+div[role='status'] > p {
+  max-width: 60rem;
+  margin-block: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-left: 4px solid;
+  border-radius: var(--radius);
 }
 
 [role='alert'] {
+  border-color: var(--alert);
+  background: var(--alert-bg);
   color: var(--alert);
   font-weight: 700;
 }
+
+[role='note'] {
+  border-color: var(--warn);
+  background: var(--warn-bg);
+}
+
+div[role='status'] > p {
+  border-color: var(--ok);
+  background: var(--ok-bg);
+}
+
+/*
+ * State badges. A state is a word in a box, so it does not rest on colour; the colour sorts
+ * states by what they ask of you:
+ *   done, green: it went well and needs nothing;
+ *   under way, blue: the service is on it;
+ *   your turn, amber: it waits for you;
+ *   failed, red and bold: it went wrong;
+ *   at rest, grey: not started, stopped or set aside.
+ */
+
+.state {
+  display: inline-block;
+  padding: 0 var(--space-2);
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.state:is(
+  [data-state='recording'],
+  [data-state='succeeded'],
+  [data-state='resolved'],
+  [data-state='exported'],
+  [data-state='passed']
+) {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.state:is(
+  [data-state='backfilling'],
+  [data-state='queued'],
+  [data-state='running'],
+  [data-state='provisional']
+) {
+  background: var(--busy-bg);
+  color: var(--busy);
+}
+
+.state:is([data-state='confirmed'], [data-state='draft'], [data-state='unsaved']) {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.state:is([data-state='error'], [data-state='failed']) {
+  background: var(--alert-bg);
+  color: var(--alert);
+  font-weight: 700;
+}
+
+/* Utilities */
 
 .visually-hidden {
   position: absolute;
@@ -185,9 +660,32 @@ dd {
   white-space: nowrap;
 }
 
+/* Narrow screens */
+
 @media (max-width: 40rem) {
+  header {
+    gap: var(--space-2) var(--space-4);
+  }
+
+  .live {
+    flex-basis: 100%;
+    margin: 0;
+  }
+
+  main {
+    padding-inline: var(--space-3);
+  }
+
   table {
     display: block;
     overflow-x: auto;
+  }
+
+  dl {
+    grid-template-columns: 1fr;
+  }
+
+  dd + dt {
+    margin-top: var(--space-2);
   }
 }

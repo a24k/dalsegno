@@ -272,5 +272,14 @@ Notification links use these routes, built from a configured public base URL.
   Start snaps to keyframes; numeric entry is available; full keyboard operation.
 - **DVR clock.** Shows remaining time wherever export is possible (D-23).
 - **Preview.** H.264 clips of the boundary neighbourhood, so Safari can play them.
+- **Look.** One plain stylesheet, `web/src/app.css`, holds the design tokens (colour, spacing,
+  type, radius, with a dark scheme) and styles tables, forms, buttons, notices and state badges
+  the same on every screen. Each section of a screen is a card, and a form of several fields
+  lays them side by side. Buttons come in three levels: primary, filled, for the action that moves
+  the work on (a form's own button, or `.primary`); plain for a helper; red `.danger` for one
+  that stops or removes; a link that acts as a button wears the look as `a.button`. State badges
+  are coloured by what they ask: green done, blue under way, amber your turn, red failed, grey
+  at rest. Element defaults sit in `:where()` so a screen's own class wins.
+  States, notices and destructive buttons carry their meaning in words, not colour alone.
 
 UI text and notifications are English (D-28).
