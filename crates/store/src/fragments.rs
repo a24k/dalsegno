@@ -105,6 +105,26 @@ impl Database {
         Ok(count as u64)
     }
 
+    /// Counts the rows of `first..=last` and adds up their sizes in bytes.
+    pub fn fragment_totals(
+        &self,
+        stream_id: i64,
+        itag: u32,
+        first: u64,
+        last: u64,
+    ) -> Result<(u64, u64), StoreError> {
+        let (count, bytes): (i64, i64) = self
+            .connection
+            .prepare_cached(
+                "SELECT COUNT(*), COALESCE(SUM(size), 0) FROM fragments \
+                 WHERE stream_id = ?1 AND itag = ?2 AND sq BETWEEN ?3 AND ?4",
+            )?
+            .query_row(params![stream_id, itag, first as i64, last as i64], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?;
+        Ok((count as u64, bytes as u64))
+    }
+
     /// Returns the `sq` of the stored fragment playing at a stream time, or the last one before.
     pub fn fragment_at_time(
         &self,
@@ -246,6 +266,19 @@ pub(crate) mod tests {
         let rows = database.fragments_in_range(id, 140, 6, 8).unwrap();
 
         assert_eq!(rows, [fragment(id, 140, 6), fragment(id, 140, 7)]);
+    }
+
+    #[test]
+    fn the_totals_cover_one_format_inside_the_bounds() {
+        let database = Database::open_in_memory().unwrap();
+        let id = stream(&database);
+        for sq in [5, 6, 7, 9] {
+            database.put_fragment(&fragment(id, 140, sq)).unwrap();
+        }
+        database.put_fragment(&fragment(id, 248, 6)).unwrap();
+
+        assert_eq!(database.fragment_totals(id, 140, 6, 8).unwrap(), (2, 200));
+        assert_eq!(database.fragment_totals(id, 140, 10, 12).unwrap(), (0, 0));
     }
 
     #[test]

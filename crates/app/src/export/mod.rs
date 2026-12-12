@@ -6,6 +6,7 @@ mod draft;
 mod editor;
 mod poster;
 mod publish;
+mod space;
 #[cfg(test)]
 mod tests;
 mod work;
@@ -28,6 +29,8 @@ pub use editor::{
     STALE_MARGIN_SECONDS, Window, editor_state, is_edge_current, is_period_current,
 };
 pub use publish::{PlexTarget, PublishReport, PublishRequest};
+pub(crate) use space::DiskSpace;
+pub use space::{RECORDING_RESERVE_BYTES, SpaceCheck};
 
 use crate::acquisition::{Acquisition, Library};
 use crate::error::AcquireError;

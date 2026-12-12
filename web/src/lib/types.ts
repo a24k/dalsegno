@@ -298,6 +298,15 @@ export interface AirCheck {
 
 export type ProposalKind = 'first_cycle' | 'cycle' | 'addition'
 
+/** Whether the disk has room for an export, in bytes. `needed` leaves out the reserve. */
+export interface SpaceCheck {
+  needed: number
+  free: number
+  /** Kept free for recording, which must never wait on an export. */
+  reserve: number
+  enough: boolean
+}
+
 /** What the service proposes to name and tag a draft clip with. Times are stream seconds. */
 export interface ExportProposal {
   kind: ProposalKind
@@ -314,6 +323,7 @@ export interface ExportProposal {
   air: AirCheck | null
   /** The period a cycle should last, in seconds; null for an addition. */
   period: number | null
+  space: SpaceCheck
   name_taken: boolean
 }
 

@@ -5,10 +5,11 @@
 use super::candidates::Ensure;
 use super::cut::{
     AirTime, Assembler, CutReport, CutRequest, SPARE_FRAGMENTS, TagEdits, check_length,
-    expected_fragments, is_inside_cut, poster_seconds, prepare,
+    clip_directory, expected_fragments, is_inside_cut, poster_seconds, prepare,
 };
 use super::editor::{Edge, EdgeReport, Fetching, editor_state, is_period_current};
 use super::publish::{PlexTarget, PublishReport, PublishRequest};
+use super::space::{SpaceCheck, space_check, space_ran_out};
 use super::work::ExportWork;
 use crate::acquisition::{Acquisition, Library};
 use crate::error::AcquireError;
@@ -154,6 +155,8 @@ pub struct ExportProposal {
     pub air: Option<AirCheck>,
     /// Whether a clip already has this name, which blocks the export.
     pub name_taken: bool,
+    /// Whether the disk has room for the export, with the reserve kept for recording.
+    pub space: SpaceCheck,
 }
 
 /// What an export did.
@@ -313,6 +316,7 @@ pub fn export_proposal(
     let plan = plan_draft(library, &database, &clip, request)?;
     let (name, tags) = prepare(&plan.cut, &plan.program, &plan.row)?;
     let cut = &plan.cut;
+    let space = draft_space(library, &database, &plan)?;
     Ok(ExportProposal {
         kind: kind_name(cut.kind),
         name_taken: database.clip_by_name(&name.name)?.is_some(),
@@ -327,15 +331,38 @@ pub fn export_proposal(
         period: cut.period,
         named_at: cut.named_at,
         air: plan.air,
+        space,
     })
+}
+
+/// The space the export of a planned draft needs: the fragments from its start to its last.
+fn draft_space(
+    library: &Library,
+    database: &Database,
+    plan: &DraftPlan,
+) -> Result<SpaceCheck, AcquireError> {
+    let last = plan
+        .start_sq
+        .saturating_add(expected_fragments(&plan.cut, &plan.row));
+    let itags: Vec<u32> = plan
+        .row
+        .stream
+        .video_itag
+        .into_iter()
+        .chain([plan.row.stream.audio_itag])
+        .collect();
+    space_check(
+        library,
+        database,
+        plan.row.id,
+        &itags,
+        (plan.start_sq, last),
+    )
 }
 
 /// The folder a built but unpublished clip waits in.
 fn work_folder(library: &Library, clip: &ClipRow) -> PathBuf {
-    library
-        .work
-        .join(format!("clip-{}", clip.id))
-        .join(&clip.clip.name)
+    clip_directory(library, clip.id).join(&clip.clip.name)
 }
 
 /// Whether an exported clip still waits in the work area.
@@ -403,7 +430,15 @@ pub fn check_export(
             "the cut leaves the time its version was on air",
         ));
     }
-    check_length(&plan.cut)
+    check_length(&plan.cut)?;
+    let space = draft_space(library, &database, &plan)?;
+    if space.enough {
+        return Ok(());
+    }
+    Err(AcquireError::NoSpace {
+        needed: space.needed,
+        free: space.free,
+    })
 }
 
 /// The boundaries confirmed by exporting a draft, each with the candidates shown for it.
@@ -632,6 +667,44 @@ async fn build_draft<E: Ensure>(
     }
 }
 
+/// Builds a draft while watching the disk: the build stops, and ffmpeg with it, when free space
+/// falls under the reserve. A build that fails leaves nothing of its own in the work area.
+async fn build_watched<E: Ensure>(
+    library: &Library,
+    tools: &Ffmpeg,
+    clip_id: i64,
+    request: &ExportRequest,
+    ensure: &E,
+    progress: &(dyn Fn(f64) + Send + Sync),
+) -> Result<CutReport, AcquireError> {
+    let result = tokio::select! {
+        built = build_draft(library, tools, clip_id, request, ensure, progress) => built,
+        error = space_ran_out(library) => Err(error),
+    };
+    if result.is_err() {
+        remove_failed_build(library, clip_id);
+    }
+    result
+}
+
+/// Removes the clip's work directory after a failed build. A clip that is no longer a draft
+/// was built by another run, so its folder is kept. Stored fragments are never touched.
+fn remove_failed_build(library: &Library, clip_id: i64) {
+    let is_draft = lock(&library.database)
+        .ok()
+        .and_then(|database| database.clip_status(clip_id).ok().flatten())
+        .is_some_and(|clip| clip.state == ClipState::Draft);
+    if !is_draft {
+        return;
+    }
+    match std::fs::remove_dir_all(clip_directory(library, clip_id)) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            tracing::warn!(%error, clip = clip_id, "the work directory of a failed build was not removed");
+        }
+        _ => {}
+    }
+}
+
 /// Exports a clip through `ensure`: builds a draft, then publishes it when asked. A clip that
 /// was built but not published is only published.
 pub(crate) async fn export_with<E: Ensure>(
@@ -647,7 +720,7 @@ pub(crate) async fn export_with<E: Ensure>(
     let state = clip_status(&*lock(&library.database)?, clip_id)?.state;
     let built = match state {
         ClipState::Draft => {
-            Some(build_draft(library, tools, clip_id, request, ensure, progress).await?)
+            Some(build_watched(library, tools, clip_id, request, ensure, progress).await?)
         }
         ClipState::Exported => None,
     };

@@ -460,6 +460,7 @@ version = "0.6.0-rc.18"
 dependencies = [
  "dalsegno-core",
  "reqwest",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",

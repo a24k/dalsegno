@@ -1,6 +1,12 @@
 <script lang="ts">
   import { offText } from '../../lib/cycle'
-  import { blockers, needsLengthAccepted, proposalOff, type ExportForm } from '../../lib/export'
+  import {
+    blockers,
+    needsLengthAccepted,
+    proposalOff,
+    spaceText,
+    type ExportForm,
+  } from '../../lib/export'
   import { clock, inJapan } from '../../lib/format'
   import type { ExportProposal } from '../../lib/types'
   import PosterFrame from './PosterFrame.svelte'
@@ -35,6 +41,9 @@
   <p>
     Length {clock(proposal.duration)}{#if off !== null}, {offText(off)}{/if}. The name refers to
     {inJapan(proposal.named_at * 1000)}.
+  </p>
+  <p class:muted={proposal.space.enough} role={proposal.space.enough ? undefined : 'alert'}>
+    Disk: the export {spaceText(proposal.space)}.
   </p>
   {#if needsLengthAccepted(proposal)}
     <p role="alert">

@@ -1,7 +1,7 @@
 // Pure helpers of the export screen: the form, the request it makes and what blocks it.
 
 import { isOffPeriod } from './cycle'
-import type { ExportProposal, ExportRequest } from './types'
+import type { ExportProposal, ExportRequest, SpaceCheck } from './types'
 
 /** What the person edits before a clip is exported. */
 export interface ExportForm {
@@ -32,6 +32,20 @@ export function formFromProposal(proposal: ExportProposal, library: boolean): Ex
 /** Whether the name is still the one proposed. */
 function isNameUnchanged(proposal: ExportProposal, form: ExportForm): boolean {
   return form.name.trim() === proposal.name
+}
+
+const GIB = 1024 ** 3
+
+const MIB = 1024 ** 2
+
+/** A size in GiB to one decimal, or in whole MiB below a GiB. */
+export function gib(bytes: number): string {
+  return bytes < GIB ? `${Math.round(bytes / MIB)} MiB` : `${(bytes / GIB).toFixed(1)} GiB`
+}
+
+/** What an export needs against what is free, in words. */
+export function spaceText(space: SpaceCheck): string {
+  return `needs about ${gib(space.needed)} and keeps ${gib(space.reserve)} for recording, with ${gib(space.free)} free`
 }
 
 /** How much longer than its period a cycle is; none for an addition or an unknown period. */
@@ -84,6 +98,11 @@ export function blockers(proposal: ExportProposal, form: ExportForm, library: bo
   }
   if (needsLengthAccepted(proposal) && !form.acceptLength) {
     reasons.push('The cycle is not one period long. Tick "Export this length".')
+  }
+  if (!proposal.space.enough) {
+    reasons.push(
+      `The disk is short of room: ${spaceText(proposal.space)}. Free some space and reload.`,
+    )
   }
   if (form.publish && !library) {
     reasons.push('No library is set, so the clip cannot be moved into it.')

@@ -172,6 +172,11 @@ pub(crate) fn check_length(request: &CutRequest) -> Result<(), AcquireError> {
     ))
 }
 
+/// The work area's directory for one clip: its joined files and its folder.
+pub(super) fn clip_directory(library: &Library, clip_id: i64) -> PathBuf {
+    library.work.join(format!("clip-{clip_id}"))
+}
+
 pub(crate) fn expected_fragments(request: &CutRequest, row: &StreamRow) -> u64 {
     ((request.duration / row.stream.fragment_len).ceil() as u64).saturating_sub(1)
 }
@@ -318,7 +323,7 @@ impl Assembler<'_> {
         on_time: &(dyn Fn(f64) + Send + Sync),
     ) -> Result<CutReport, AcquireError> {
         let name = clip.clip.name.clone();
-        let directory = self.library.work.join(format!("clip-{}", clip.id));
+        let directory = clip_directory(self.library, clip.id);
         let folder = directory.join(&name);
         let video = directory.join("video.webm");
         let audio = directory.join("audio.m4a");

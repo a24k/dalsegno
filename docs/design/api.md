@@ -126,14 +126,17 @@ a cycle without a program description says it is the whole loop, from when and h
 addition's `poster_seconds`, the cut's `start` and `duration`, the
 `named_at` moment in Unix seconds, a cycle's `air` check (`from`, `until`, `passes`), a cycle's
 `period` (the period a cycle should last, in seconds: the measured one when it is current for the
-clip's start, else the version's; `null` for an addition) and whether the name is already taken. `POST /clips/{id}/export` takes any of `name`, `artist`, `date`,
+clip's start, else the version's; `null` for an addition), whether the name is already taken, and
+`space`: the bytes the export `needed` (not counting the reserve), what is `free` on the tighter of
+the fragment and work directories, the `reserve` kept free for recording (10 GiB) and whether it is
+`enough`. `POST /clips/{id}/export` takes any of `name`, `artist`, `date`,
 `description`, `poster_seconds`, `override_air_time`, `accept_length` and `publish` (default `true`), checks that
 the export can succeed, queues one `export` job and answers `202` as `GET` does, with the job.
 A bad name, tag or poster time is a `400`. A poster time outside the cut, a taken name
 (`name_taken`), a job already waiting
 (`export_running`), publishing with no library, a cycle outside its air time without the
-override, a cycle more than 1 s off its `period` without `accept_length`, and a clip already in
-the library are each a `409`. The job holds the cut's fragments,
+override, a cycle more than 1 s off its `period` without `accept_length`, a disk without the
+space (`no_space`) and a clip already in the library are each a `409`. The job holds the cut's fragments,
 fetches what is missing, builds the folder in the work area and turns the draft into an exported
 clip, keeping both boundaries with the candidates offered for them (FR-E14). With `publish` it
 then moves the folder into the library and asks Plex, and a second `POST` with `publish` moves a

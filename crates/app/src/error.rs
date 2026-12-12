@@ -1,5 +1,6 @@
 //! Errors of the acquisition use cases. Messages are safe to log and show.
 
+use crate::export::RECORDING_RESERVE_BYTES;
 use dalsegno_core::export::{CutError, NameError};
 use dalsegno_core::stream::IpFamily;
 use dalsegno_io::http::TransportError;
@@ -91,7 +92,26 @@ pub enum AcquireError {
     /// A finished file failed its checks, so it goes no further.
     #[error("the finished file failed verification: {0}")]
     Verification(String),
+    /// The disk lacks the room an export needs, with the reserve kept free for recording.
+    #[error(
+        "the export needs about {} with {} kept free for recording, but only {} is free",
+        gib(*needed), gib(RECORDING_RESERVE_BYTES), gib(*free)
+    )]
+    NoSpace { needed: u64, free: u64 },
+    /// The disk fell under the reserve kept free for recording while an export ran.
+    #[error(
+        "the export stopped, as the disk fell under the {} kept free for recording ({} free)",
+        gib(RECORDING_RESERVE_BYTES), gib(*free)
+    )]
+    SpaceRanOut { free: u64 },
     /// A background task ended abnormally.
     #[error("a background task stopped unexpectedly")]
     Task,
+}
+
+const BYTES_PER_GIB: f64 = 1024.0 * 1024.0 * 1024.0;
+
+/// A size in GiB to one decimal.
+fn gib(bytes: u64) -> String {
+    format!("{:.1} GiB", bytes as f64 / BYTES_PER_GIB)
 }

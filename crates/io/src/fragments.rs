@@ -26,6 +26,11 @@ impl FragmentStore {
         }
     }
 
+    /// The directory every fragment lies under.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     fn path(&self, stream: i64, itag: u32, sq: u64) -> PathBuf {
         self.root
             .join(stream.to_string())

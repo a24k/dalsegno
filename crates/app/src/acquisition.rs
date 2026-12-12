@@ -5,6 +5,7 @@
 use crate::backfill::{BackfillReport, Progress, backfill};
 use crate::doctor::{DoctorReport, run_doctor};
 use crate::error::AcquireError;
+use crate::export::DiskSpace;
 use crate::family::{FamilyController, SharedFamily};
 use crate::features::{FeatureReport, extract_features};
 use crate::fetch::{
@@ -56,6 +57,7 @@ pub struct Library {
     pub(crate) database: SharedDatabase,
     pub(crate) store: FragmentStore,
     pub(crate) work: PathBuf,
+    pub(crate) disk: DiskSpace,
 }
 
 impl Library {
@@ -94,6 +96,7 @@ impl Library {
             database: Arc::new(Mutex::new(database)),
             store: FragmentStore::new(data_dir),
             work: data_dir.join(WORK_DIRECTORY),
+            disk: DiskSpace::default(),
         })
     }
 
