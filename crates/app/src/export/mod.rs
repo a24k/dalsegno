@@ -9,6 +9,7 @@ mod publish;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use candidates::MARGIN_SECONDS as CANDIDATE_MARGIN_SECONDS;
 pub use candidates::RefineReport;
 pub use cut::{CutReport, TagEdits};
 pub use dalsegno_core::export::{DEFAULT_SUFFIX, DEFAULT_TEMPLATE, ExportKind, given_name};

@@ -107,7 +107,9 @@ good.
 - `ensure-range` is the one job that fetches a range of any track. It creates the retention
   hold first, skips fragments already stored, and fails early if the range has left the DVR
   or the disk floor would be crossed.
-- Prefetch is `ensure-range` for each candidate region with a 5-minute margin either side.
+- Prefetch is `ensure-range` around the change signal with a 5-minute margin either side, and,
+  once the change is confirmed, around each `new` region where it first aired, with the
+  boundary editor's 20-second margins, as a region can air hours after the signal.
   A full-cycle export uses it for its whole range (FR-E13), about 8,500 fragments at the
   reference stream's period.
 

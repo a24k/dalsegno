@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use tokio::task::spawn_blocking;
 
 /// How far either side of a boundary is examined, in seconds.
-pub(super) const MARGIN_SECONDS: f64 = 20.0;
+pub(crate) const MARGIN_SECONDS: f64 = 20.0;
 
 /// What a neighbourhood of a boundary holds, as the tests against real fragments read it.
 #[cfg(test)]
