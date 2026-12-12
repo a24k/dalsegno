@@ -6,8 +6,8 @@ use crate::acquisition::Library;
 use crate::error::AcquireError;
 use crate::fetch::lock;
 use dalsegno_core::export::{
-    ExportKind, ExportName, FragmentRange, NameParts, Piece, check_air_time, given_name, plan_cut,
-    render_name, sanitise_info,
+    ExportKind, ExportName, FragmentRange, NameParts, NfoParts, Piece, check_air_time, given_name,
+    plan_cut, render_name, render_nfo, sanitise_info,
 };
 use dalsegno_io::ffmpeg::{Assembly, Ffmpeg, MediaFacts, Tags};
 use dalsegno_store::clips::ClipRow;
@@ -277,12 +277,14 @@ impl Assembler<'_> {
         Ok(())
     }
 
-    /// Joins the fragments and writes the finished folder.
+    /// Joins the fragments and writes the finished folder. `named_at` is the moment the name
+    /// refers to, in Unix seconds.
     pub(crate) async fn build(
         &self,
         clip: &ClipRow,
         range: FragmentRange,
         tags: Tags,
+        named_at: i64,
     ) -> Result<CutReport, AcquireError> {
         let name = clip.clip.name.clone();
         let directory = self.library.work.join(format!("clip-{}", clip.id));
@@ -323,6 +325,16 @@ impl Assembler<'_> {
             folder.join(format!("{name}.info.json")),
             info_json(self.row, &tags)?,
         )?;
+        let nfo = render_nfo(&NfoParts {
+            title: &tags.title,
+            description: &tags.description,
+            artist: &tags.artist,
+            named_at,
+            duration: found,
+            video_id: &self.row.stream.video_id,
+            sq_first: range.sq_first,
+        });
+        fs::write(folder.join(format!("{name}.nfo")), nfo)?;
         fs::remove_file(&video)?;
         fs::remove_file(&audio)?;
         Ok(CutReport {
