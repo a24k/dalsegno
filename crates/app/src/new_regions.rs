@@ -139,6 +139,8 @@ fn lineage(database: &Database, change: &ChangeStatus) -> Result<Lineage, Acquir
             .collect();
         steps.push(OwnedStep {
             from_version: version,
+            // `match_start` was folded into the held cycle with the audio period, so it unfolds
+            // with the same one.
             from_period: version_status(database, version)?.period_audio,
             regions,
         });
@@ -150,6 +152,8 @@ fn lineage(database: &Database, change: &ChangeStatus) -> Result<Lineage, Acquir
         last: Some(LastVersion {
             id: version,
             stream_id: last.stream_id,
+            // Stepping many whole cycles to the latest one magnifies any error in the period,
+            // so the measured video period is used once there is one.
             period: last.period_video.unwrap_or(last.period_audio),
         }),
     })
