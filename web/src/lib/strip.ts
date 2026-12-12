@@ -22,16 +22,76 @@ function percentOf(seconds: number, axis: number): number {
   return axis > 0 ? Math.min(100, Math.max(0, (seconds / axis) * 100)) : 0
 }
 
-/** Where a region goes on its bar, by its distance from the bar's start. */
-export function place(bar: Bar, region: BarRegion, axis: number): Placement {
-  const left = percentOf(region.start - bar.start, axis)
-  const right = percentOf(region.end - bar.start, axis)
-  return { left, width: right - left }
+/**
+ * How far to turn the old bar so it lines up with the new one: the longest region on both bars
+ * then starts at the same place on each. Each bar starts at a cycle start picked by timing, not
+ * by content, so without this the same content sits at different places on the two.
+ */
+export function alignment(old: Bar, fresh: Bar): number {
+  const shared = fresh.regions
+    .map((region) => ({ region, other: old.regions.find((item) => item.id === region.id) }))
+    .filter((pair): pair is { region: BarRegion; other: BarRegion } => pair.other !== undefined)
+    .sort((a, b) => b.region.end - b.region.start - (a.region.end - a.region.start))[0]
+  if (!shared) {
+    return 0
+  }
+  return shared.region.start - fresh.start - (shared.other.start - old.start)
+}
+
+/** One block of a bar: a region, or the part of one that runs on past the cycle's end. */
+export interface Piece {
+  index: number
+  region: BarRegion
+  left: number
+  width: number
+  /** The shorter part of a region split at the cycle's end, drawn as a continuation. */
+  isContinuation: boolean
+}
+
+/**
+ * The blocks of a bar turned by `shift` seconds. The cycle loops, so a region that runs past
+ * its end goes on at the start; the longer of its two parts carries the label and the control.
+ */
+export function pieces(bar: Bar, axis: number, shift: number): Piece[] {
+  return bar.regions.flatMap((region, index) => {
+    const length = region.end - region.start
+    const offset = (((region.start - bar.start + shift) % bar.period) + bar.period) % bar.period
+    const block = (from: number, to: number, isContinuation: boolean): Piece => ({
+      index,
+      region,
+      left: percentOf(from, axis),
+      width: percentOf(to, axis) - percentOf(from, axis),
+      isContinuation,
+    })
+    const overrun = offset + length - bar.period
+    if (overrun <= 0) {
+      return [block(offset, offset + length, false)]
+    }
+    const isTailLonger = bar.period - offset >= overrun
+    return [block(offset, bar.period, !isTailLonger), block(0, overrun, isTailLonger)]
+  })
 }
 
 /** Where a point inside a bar, such as a video boundary, goes on the axis. */
 export function placePoint(bar: Bar, time: number, axis: number): number {
   return percentOf(time - bar.start, axis)
+}
+
+/** Where a block's chip hangs: from the block's start, or back from its end. */
+export interface ChipAnchor {
+  left: number
+  align: 'start' | 'end'
+}
+
+/**
+ * Anchors a chip so it stays inside the bar: at the start of a block in the left half, and at
+ * the end of one in the right half, so it grows away from the nearer end of the bar.
+ */
+export function chipAnchor(placement: Placement): ChipAnchor {
+  const middle = placement.left + placement.width / 2
+  return middle < 50
+    ? { left: placement.left, align: 'start' }
+    : { left: placement.left + placement.width, align: 'end' }
 }
 
 /** A tick on the axis: its place in percent, and its label when it has one. */

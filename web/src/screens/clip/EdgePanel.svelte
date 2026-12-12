@@ -51,6 +51,12 @@
     }
   }
 
+  /** Takes a candidate's time, and brings the preview there so it can be seen at once. */
+  function useCandidate(time: number): void {
+    edit(time)
+    seek(time)
+  }
+
   function setToPlayhead(): void {
     if (report && !readOnly) {
       edit(fromPlayhead(edge, report.keyframes, playhead))
@@ -154,7 +160,7 @@
     </div>
     <div class="candidates">
       {#if report}
-        <EdgeCandidates {edge} {report} {readOnly} use={(time) => edit(time)} />
+        <EdgeCandidates {edge} {report} {readOnly} use={useCandidate} />
       {/if}
     </div>
   </div>
