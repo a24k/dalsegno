@@ -14,7 +14,11 @@
   $effect(() => editor.start())
 
   function save(): void {
-    void feedback.run(() => editor.save(), 'Saved.', 'The boundaries could not be saved.')
+    void feedback.run(
+      () => editor.save(),
+      () => editor.savedNotice,
+      'The boundaries could not be saved.',
+    )
   }
 </script>
 
@@ -44,6 +48,7 @@
   {#if clip.kind === 'cycle'}
     <Period
       period={editor.candidates.period}
+      isMeasuring={editor.isMeasuring}
       expected={editor.period}
       off={editor.lengthOff}
       isLinked={editor.isLinked}
@@ -57,6 +62,7 @@
       clipId={clip.id}
       edge="start"
       report={editor.candidates.start}
+      isRemaking={editor.remakingEdges.includes('start')}
       saved={clip.start}
       draft={editor.drafts.start}
       {readOnly}
@@ -66,6 +72,7 @@
       clipId={clip.id}
       edge="end"
       report={editor.candidates.end}
+      isRemaking={editor.remakingEdges.includes('end')}
       saved={clip.end}
       draft={editor.drafts.end}
       linked={clip.kind === 'cycle' && editor.movesTogether}

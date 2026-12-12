@@ -5,6 +5,7 @@
 
   let {
     period,
+    isMeasuring = false,
     expected,
     off,
     isLinked,
@@ -13,6 +14,8 @@
     fitEnd,
   }: {
     period: MeasuredPeriod | null
+    /** Whether a job is measuring it from the clip's start. */
+    isMeasuring?: boolean
     /** The period the cycle should last, or null before it is measured. */
     expected: number | null
     /** How much longer than `expected` the cut is, from its start's keyframe. */
@@ -31,7 +34,9 @@
   <h2 id="cycle-heading">Cycle</h2>
   <p>
     Period:
-    {#if period === null}
+    {#if period === null && isMeasuring}
+      being measured from the start
+    {:else if period === null}
       not measured
     {:else}
       audio {period.audio.toFixed(1)} s,

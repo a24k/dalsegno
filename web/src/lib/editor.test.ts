@@ -7,6 +7,7 @@ import {
   placement,
   playheadStep,
   previousKeyframe,
+  savedNotice,
   snapToKeyframe,
   span,
   tileAt,
@@ -222,5 +223,25 @@ describe('followDecision', () => {
 
   test('stalls when a job is active again after one succeeded', () => {
     expect(followDecision(true, job('running'))).toBe('stalled')
+  })
+})
+
+describe('savedNotice', () => {
+  test('is plain when the job has nothing to make', () => {
+    expect(savedNotice([], false)).toBe('Saved.')
+  })
+
+  test('names the edges and the period the job makes', () => {
+    expect(savedNotice(['start', 'end'], true)).toBe(
+      'Saved. A job is making the preview and candidates of the start and the end around the ' +
+        'new time, and measuring the period from the new start. This takes a few minutes.',
+    )
+  })
+
+  test('names a single edge', () => {
+    expect(savedNotice(['end'], false)).toBe(
+      'Saved. A job is making the preview and candidates of the end around the new time. ' +
+        'This takes a few minutes.',
+    )
   })
 })
