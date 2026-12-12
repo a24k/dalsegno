@@ -34,7 +34,7 @@ pub struct NfoParts<'a> {
 /// Renders the `.nfo`. Empty values are left out.
 pub fn render_nfo(parts: &NfoParts<'_>) -> String {
     let time = JstTime::from_unix(parts.named_at);
-    let date = format!("{:04}-{:02}-{:02}", time.year, time.month, time.day);
+    let date = time.iso_date();
     let title = parts.title.trim();
     let elements = [
         ("title", title.to_string()),

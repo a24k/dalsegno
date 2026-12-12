@@ -18,6 +18,8 @@ pub const GAP: &str = "gap";
 pub const SERVICE: &str = "service";
 /// The kind of the daily summary.
 pub const SUMMARY: &str = "summary";
+/// The kind of a notification about an export that has finished or failed.
+pub const EXPORT: &str = "export";
 
 const HOUR_MS: f64 = 3_600_000.0;
 /// How a time is shown: month, day and time in Japan, where the operator is.
@@ -75,31 +77,47 @@ fn change_id(subject: &str) -> Option<&str> {
     subject.strip_prefix("change:")?.split(':').next()
 }
 
+fn clip_id(subject: &str) -> Option<&str> {
+    subject.strip_prefix("clip:")?.split(':').next()
+}
+
 fn link(notification: &Notification, public_url: Option<&str>) -> Option<Link> {
     let base = public_url?.trim_end_matches('/');
-    let (label, path) = match change_id(&notification.subject) {
-        Some(id) => ("Open the change", format!("changes/{id}")),
-        None if notification.kind == SERVICE => ("Open the jobs", "jobs".to_string()),
-        None if notification.kind == SUMMARY => ("Open the dashboard", String::new()),
-        None => ("Open the streams", "streams".to_string()),
+    let subject = notification.subject.as_str();
+    let (label, path) = if let Some(id) = change_id(subject) {
+        (format!("Open change {id}"), format!("changes/{id}"))
+    } else if let Some(id) = clip_id(subject) {
+        (format!("Open clip {id}"), format!("clips/{id}/export"))
+    } else if notification.kind == SERVICE {
+        ("Open the jobs".to_string(), "jobs".to_string())
+    } else if notification.kind == SUMMARY {
+        ("Open the dashboard".to_string(), String::new())
+    } else {
+        ("Open the streams".to_string(), "streams".to_string())
     };
     Some(Link {
-        label: label.to_string(),
+        label,
         url: format!("{base}/{path}"),
     })
 }
 
+/// "Change 7", so a post says which change without its link.
+fn change_name(subject: &str) -> String {
+    change_id(subject).map_or_else(|| "Change".to_string(), |id| format!("Change {id}"))
+}
+
 fn describe_change(notification: &Notification, body: &Value, now: i64) -> (String, String, Tone) {
+    let change = change_name(&notification.subject);
     if notification.subject.ends_with(":dismissed") {
         return (
-            "Change dismissed".to_string(),
+            format!("{change} dismissed"),
             "A whole cycle matched the old version, so there is nothing to export.".to_string(),
             Tone::Good,
         );
     }
     if notification.subject.ends_with(":confirmed") {
         return (
-            "Change confirmed".to_string(),
+            format!("{change} confirmed"),
             format!(
                 "The period went from {:.1} s to {:.1} s, with {} compared.",
                 number(body, "old_period"),
@@ -115,13 +133,33 @@ fn describe_change(notification: &Notification, body: &Value, now: i64) -> (Stri
         |delta| format!("{delta:+.1} s so far."),
     );
     (
-        "Change seen".to_string(),
+        format!("{change} seen"),
         format!(
             "{so_far} Export the old version{} before it leaves the DVR.",
             by_deadline(body, now),
         ),
         Tone::Notice,
     )
+}
+
+/// An export that finished, with where the clip went, or that failed, with why.
+fn describe_export(notification: &Notification, body: &Value) -> (String, String, Tone) {
+    let clip = clip_id(&notification.subject)
+        .map_or_else(|| "Clip".to_string(), |id| format!("Clip {id}"));
+    if notification.subject.split(':').nth(2) == Some("failed") {
+        let why = capitalised(text(body, "error").trim_end_matches('.'));
+        return (
+            format!("{clip} export failed"),
+            format!("{why}."),
+            Tone::Bad,
+        );
+    }
+    let name = text(body, "name");
+    let details = match body["folder"].as_str() {
+        Some(folder) => format!("{name} is in {folder}."),
+        None => format!("{name} is built and waits in the work area."),
+    };
+    (format!("{clip} exported"), details, Tone::Good)
 }
 
 /// What a stream notification is about and how serious, from the event its subject names.
@@ -215,7 +253,10 @@ pub fn render(notification: &Notification, public_url: Option<&str>, now: i64) -
         }
         DEADLINE => (
             (
-                "DVR deadline".to_string(),
+                format!(
+                    "DVR deadline of {}",
+                    change_name(&notification.subject).to_lowercase()
+                ),
                 format!(
                     "Export the old version{} before it leaves the DVR.",
                     by_deadline(&body, now),
@@ -242,6 +283,10 @@ pub fn render(notification: &Notification, public_url: Option<&str>, now: i64) -
             stream,
             Tone::Bad,
         ),
+        EXPORT => {
+            let (event, details, tone) = describe_export(notification, &body);
+            ((event, details), stream, tone)
+        }
         SERVICE => (describe_start(&body), None, start_tone(&body)),
         SUMMARY => (describe_summary(&body), None, summary_tone(&body)),
         other => (
@@ -321,7 +366,7 @@ mod tests {
     fn a_provisional_change_gives_the_deadline_and_the_time_left() {
         let message = render(&provisional(DEADLINE_MS), None, NOW);
 
-        assert_eq!(message.title(), "Change seen: Example TV");
+        assert_eq!(message.title(), "Change 7 seen: Example TV");
         assert_eq!(
             message.text,
             "+455.0 s so far. Export the old version by 11/04 22:00 JST (48 hours left) before \
@@ -355,7 +400,7 @@ mod tests {
 
         let message = render(&notification(CHANGE, "change:7:confirmed", body), None, NOW);
 
-        assert_eq!(message.title(), "Change confirmed: Example TV");
+        assert_eq!(message.title(), "Change 7 confirmed: Example TV");
         assert_eq!(
             message.text,
             "The period went from 100.0 s to 150.5 s, with 1 region compared."
@@ -387,7 +432,7 @@ mod tests {
 
         let message = render(&notification(CHANGE, "change:7:dismissed", body), None, NOW);
 
-        assert_eq!(message.title(), "Change dismissed: Example TV");
+        assert_eq!(message.title(), "Change 7 dismissed: Example TV");
         assert_eq!(message.tone, Tone::Good);
         assert!(
             message.text.contains("nothing to export"),
@@ -407,10 +452,63 @@ mod tests {
         assert_eq!(
             message.link,
             Some(Link {
-                label: "Open the change".to_string(),
+                label: "Open change 7".to_string(),
                 url: "https://dalsegno.example/changes/7".to_string(),
             })
         );
+    }
+
+    #[test]
+    fn a_finished_export_says_where_the_clip_went() {
+        let body = json!({
+            "stream": "Example TV",
+            "name": "Example TV 20261211-0935 Added (2026)",
+            "folder": "/library/Example TV/Example TV 20261211-0935 Added (2026)",
+        });
+
+        let message = render(
+            &notification(EXPORT, "clip:5:exported", body),
+            Some("https://dalsegno.example"),
+            NOW,
+        );
+
+        assert_eq!(message.title(), "Clip 5 exported: Example TV");
+        assert_eq!(
+            message.text,
+            "Example TV 20261211-0935 Added (2026) is in \
+             /library/Example TV/Example TV 20261211-0935 Added (2026)."
+        );
+        assert_eq!(message.tone, Tone::Good);
+        assert_eq!(
+            message.link,
+            Some(Link {
+                label: "Open clip 5".to_string(),
+                url: "https://dalsegno.example/clips/5/export".to_string(),
+            })
+        );
+    }
+
+    #[test]
+    fn a_built_export_left_in_the_work_area_says_so() {
+        let body = json!({ "stream": "Example TV", "name": "Example TV 20261211" });
+
+        let message = render(&notification(EXPORT, "clip:5:exported", body), None, NOW);
+
+        assert_eq!(
+            message.text,
+            "Example TV 20261211 is built and waits in the work area."
+        );
+    }
+
+    #[test]
+    fn a_failed_export_says_why() {
+        let body = json!({ "stream": "Example TV", "error": "the origin refused the range" });
+
+        let message = render(&notification(EXPORT, "clip:5:failed:2002", body), None, NOW);
+
+        assert_eq!(message.title(), "Clip 5 export failed: Example TV");
+        assert_eq!(message.text, "The origin refused the range.");
+        assert_eq!(message.tone, Tone::Bad);
     }
 
     #[test]
@@ -423,12 +521,12 @@ mod tests {
             NOW,
         );
 
-        assert_eq!(message.title(), "DVR deadline: Example TV");
+        assert_eq!(message.title(), "DVR deadline of change 7: Example TV");
         assert_eq!(
             message.text,
             "Export the old version by 11/04 22:00 JST (48 hours left) before it leaves the DVR."
         );
-        assert_eq!(message.link.unwrap().label, "Open the change");
+        assert_eq!(message.link.unwrap().label, "Open change 7");
     }
 
     #[test]

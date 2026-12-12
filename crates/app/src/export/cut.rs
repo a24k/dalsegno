@@ -6,8 +6,8 @@ use crate::acquisition::Library;
 use crate::error::AcquireError;
 use crate::fetch::lock;
 use dalsegno_core::export::{
-    ExportKind, ExportName, FragmentRange, NameParts, NfoParts, Piece, check_air_time, given_name,
-    plan_cut, render_name, render_nfo, sanitise_info,
+    ExportKind, ExportName, FragmentRange, JstTime, NameParts, NfoParts, Piece, check_air_time,
+    given_name, plan_cut, render_name, render_nfo, sanitise_info,
 };
 use dalsegno_io::ffmpeg::{Assembly, Ffmpeg, MediaFacts, Tags};
 use dalsegno_store::clips::ClipRow;
@@ -94,9 +94,15 @@ fn pieces(rows: &[FragmentRow]) -> Vec<Piece> {
         .collect()
 }
 
-fn minutes_and_seconds(seconds: f64) -> String {
+/// A length as `m:ss`, or `h:mm:ss` from an hour on.
+fn length_text(seconds: f64) -> String {
     let whole = seconds.round() as u64;
-    format!("{}:{:02}", whole / 60, whole % 60)
+    let (hours, minutes, rest) = (whole / 3_600, whole % 3_600 / 60, whole % 60);
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{rest:02}")
+    } else {
+        format!("{minutes}:{rest:02}")
+    }
 }
 
 /// Proposes the tags of a cut (FR-E8), which `edits` override.
@@ -107,13 +113,17 @@ fn proposed_tags(
     row: &StreamRow,
 ) -> Tags {
     let program = &program.program;
+    let named = JstTime::from_unix(request.named_at);
+    let length = length_text(request.duration);
     let description = match request.kind {
-        ExportKind::Addition => format!(
-            "Only the part added to the loop, {} long.",
-            minutes_and_seconds(request.duration)
-        ),
+        ExportKind::Addition => format!("Only the part added to the loop, {length} long."),
         ExportKind::FirstCycle | ExportKind::Cycle => {
-            program.description.clone().unwrap_or_default()
+            program.description.clone().unwrap_or_else(|| {
+                format!(
+                    "The whole loop as it ran from {} JST, {length} long.",
+                    named.iso_minute()
+                )
+            })
         }
     };
     let edits = request.tags.clone();
@@ -127,7 +137,7 @@ fn proposed_tags(
         date: edits
             .date
             .or_else(|| program.content_date.clone())
-            .unwrap_or_default(),
+            .unwrap_or_else(|| named.iso_date()),
         description: edits.description.unwrap_or(description),
     }
 }
@@ -449,6 +459,47 @@ mod tests {
         let (_, tags) = prepare(&request(ExportKind::Cycle), &program(), &stream()).unwrap();
 
         assert_eq!(tags.description, "One pass");
+    }
+
+    #[test]
+    fn a_cycle_without_a_program_description_says_what_it_holds() {
+        let mut bare = program();
+        bare.program.description = None;
+
+        let (_, tags) = prepare(&request(ExportKind::Cycle), &bare, &stream()).unwrap();
+
+        assert_eq!(
+            tags.description,
+            "The whole loop as it ran from 2026-10-30 23:56 JST, 56:54 long."
+        );
+    }
+
+    #[test]
+    fn a_long_cut_gives_its_hours() {
+        let mut bare = program();
+        bare.program.description = None;
+        let long = CutRequest {
+            duration: 43_386.0,
+            ..request(ExportKind::Cycle)
+        };
+
+        let (_, tags) = prepare(&long, &bare, &stream()).unwrap();
+
+        assert!(
+            tags.description.ends_with(", 12:03:06 long."),
+            "{}",
+            tags.description
+        );
+    }
+
+    #[test]
+    fn without_a_content_date_the_date_is_the_names() {
+        let mut bare = program();
+        bare.program.content_date = None;
+
+        let (_, tags) = prepare(&request(ExportKind::Addition), &bare, &stream()).unwrap();
+
+        assert_eq!(tags.date, "2026-10-30");
     }
 
     #[test]

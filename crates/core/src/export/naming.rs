@@ -83,6 +83,16 @@ impl JstTime {
         }
     }
 
+    /// The date as `YYYY-MM-DD`, as tags and the NFO write it.
+    pub fn iso_date(self) -> String {
+        format!("{:04}-{:02}-{:02}", self.year, self.month, self.day)
+    }
+
+    /// The date and time as `YYYY-MM-DD HH:MM`.
+    pub fn iso_minute(self) -> String {
+        format!("{} {:02}:{:02}", self.iso_date(), self.hour, self.minute)
+    }
+
     fn date(self) -> String {
         format!("{:04}{:02}{:02}", self.year, self.month, self.day)
     }

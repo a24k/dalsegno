@@ -31,3 +31,13 @@
     />
   {/if}
 {/if}
+
+<style>
+  /* A preview of the poster, not the poster at its full size. */
+  img {
+    display: block;
+    width: min(100%, 32rem);
+    margin-top: var(--space-2);
+    border-radius: var(--radius);
+  }
+</style>
