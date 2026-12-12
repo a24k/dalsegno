@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ago, dvrClock, inJapan } from '../../lib/format'
+  import { isStillOnAir, removedSeconds } from '../../lib/new-parts'
   import { isOpen, type ChangeDetail } from '../../lib/types'
 
   let {
@@ -15,5 +16,8 @@
   <span class="muted">Detected {inJapan(change.detected_at)}, {ago(change.detected_at, now)}</span>
 </p>
 {#if isOpen(change) && change.dvr_deadline_at !== null}
-  <p>{dvrClock(change.dvr_deadline_at, now)}</p>
+  <p>{dvrClock(change.dvr_deadline_at, now, removedSeconds(change.regions))}</p>
+{/if}
+{#if isStillOnAir(change.regions)}
+  <p>The new parts still loop in the version on air, so they have no deadline.</p>
 {/if}

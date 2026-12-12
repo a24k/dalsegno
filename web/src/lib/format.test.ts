@@ -60,20 +60,35 @@ describe('numbers', () => {
 })
 
 describe('dvrClock', () => {
-  test('gives the deadline and the hours left', () => {
-    expect(dvrClock(DEADLINE, DEADLINE - 5.5 * HOUR)).toBe(
-      'Export the old version by 11/04 22:00 JST (5 hours left)',
+  test('gives the deadline of the removed parts, their length and the hours left', () => {
+    expect(dvrClock(DEADLINE, DEADLINE - 5.5 * HOUR, 754)).toBe(
+      "Export the old version's removed parts (0:12:34) by 11/04 22:00 JST (5 hours left)",
     )
   })
 
   test('gives the minutes left in the last hour', () => {
-    expect(dvrClock(DEADLINE, DEADLINE - 20 * 60_000)).toBe(
-      'Export the old version by 11/04 22:00 JST (20 min left)',
+    expect(dvrClock(DEADLINE, DEADLINE - 20 * 60_000, 754)).toBe(
+      "Export the old version's removed parts (0:12:34) by 11/04 22:00 JST (20 min left)",
+    )
+  })
+
+  test('speaks of the old version while nothing says what it lost', () => {
+    expect(dvrClock(DEADLINE, DEADLINE - 5.5 * HOUR, null)).toBe(
+      'Export the old version by 11/04 22:00 JST (5 hours left)',
     )
   })
 
   test('says so once the deadline has passed', () => {
-    expect(dvrClock(DEADLINE, DEADLINE)).toBe('The DVR deadline has passed')
+    expect(dvrClock(DEADLINE, DEADLINE, 754)).toBe(
+      "The DVR deadline of the old version's removed parts (0:12:34) has passed",
+    )
+    expect(dvrClock(DEADLINE, DEADLINE, null)).toBe('The DVR deadline has passed')
+  })
+
+  test('says the deadline binds nothing when the old version lost nothing', () => {
+    expect(dvrClock(DEADLINE, DEADLINE - HOUR, 0)).toBe(
+      'The old version lost nothing, so its DVR deadline binds nothing',
+    )
   })
 })
 
