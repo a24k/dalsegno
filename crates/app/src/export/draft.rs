@@ -9,6 +9,7 @@ use super::cut::{
 };
 use super::editor::{Edge, EdgeReport, Fetching, editor_state};
 use super::publish::{PlexTarget, PublishReport, PublishRequest};
+use super::work::ExportWork;
 use crate::acquisition::{Acquisition, Library};
 use crate::error::AcquireError;
 use crate::fetch::lock;
@@ -28,14 +29,13 @@ use dalsegno_store::streams::StreamRow;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// The kind of the job that exports a clip.
 pub const EXPORT: &str = "export";
 const MILLIS_PER_SECOND: f64 = 1000.0;
-/// Shares of the job's progress at the end of each step.
-const HELD: f64 = 0.05;
-const FETCHED: f64 = 0.4;
-const BUILT: f64 = 0.8;
+/// How often the fetch reports the fragments that have arrived.
+const FETCH_REPORT_INTERVAL: Duration = Duration::from_secs(2);
 
 /// What a person chose for an export (FR-E8). What is not given is proposed.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -416,6 +416,63 @@ fn clip_row(clip_id: i64, status: &ClipStatus, plan: &DraftPlan, sq_last: u64) -
     }
 }
 
+/// What `ensure` fetches, counted by the fragments of a range that are stored.
+struct FetchWatch<'a> {
+    library: &'a Library,
+    stream_id: i64,
+    tracks: [u32; 2],
+    first: u64,
+}
+
+impl FetchWatch<'_> {
+    /// The fragments stored in `first..=last`, on both tracks.
+    fn present(&self, last: u64) -> Result<u64, AcquireError> {
+        let database = lock(&self.library.database)?;
+        let mut total = 0;
+        for itag in self.tracks {
+            total += database.count_fragments_in_range(self.stream_id, itag, self.first, last)?;
+        }
+        Ok(total)
+    }
+
+    /// The fragments `first..=last` lacks, on both tracks.
+    fn missing(&self, last: u64) -> Result<u64, AcquireError> {
+        let wanted = (last + 1).saturating_sub(self.first) * self.tracks.len() as u64;
+        Ok(wanted.saturating_sub(self.present(last)?))
+    }
+}
+
+/// Fetches `first..=last` on both tracks, reporting the share done every
+/// [`FETCH_REPORT_INTERVAL`] while it runs. `already` is what was stored before the first fetch.
+async fn fetch_reporting<E: Ensure>(
+    watch: &FetchWatch<'_>,
+    row: &StreamRow,
+    ensure: &E,
+    range: (u64, u64),
+    reporting: (&ExportWork, u64, u64),
+    progress: &(dyn Fn(f64) + Send + Sync),
+) -> Result<(), AcquireError> {
+    let (first, last) = range;
+    let (work, already, counted_to) = reporting;
+    let fetching = async {
+        for itag in watch.tracks {
+            ensure.ensure(row, itag, first, last).await?;
+        }
+        Ok(())
+    };
+    tokio::pin!(fetching);
+    let mut ticker = tokio::time::interval(FETCH_REPORT_INTERVAL);
+    loop {
+        tokio::select! {
+            result = &mut fetching => return result,
+            _ = ticker.tick() => {
+                let fetched = watch.present(counted_to)?.saturating_sub(already);
+                progress(work.fraction(fetched, 0.0));
+            }
+        }
+    }
+}
+
 /// Builds a draft's folder in the work area, and turns it into an exported clip.
 async fn build_draft<E: Ensure>(
     library: &Library,
@@ -443,11 +500,27 @@ async fn build_draft<E: Ensure>(
         .saturating_add(expected_fragments(&plan.cut, row));
     let spare = needed.saturating_add(SPARE_FRAGMENTS);
     lock(&library.database)?.hold_draft(clip_id, row.id, tracks, plan.start_sq, spare)?;
-    progress(HELD);
-    for itag in tracks {
-        ensure.ensure(row, itag, plan.start_sq, needed).await?;
-    }
-    progress(FETCHED);
+    let watch = FetchWatch {
+        library,
+        stream_id: row.id,
+        tracks,
+        first: plan.start_sq,
+    };
+    let work = ExportWork {
+        fetch: watch.missing(needed)?,
+        build_seconds: plan.cut.duration,
+    };
+    let already = watch.present(spare)?;
+    let reporting = (&work, already, spare);
+    fetch_reporting(
+        &watch,
+        row,
+        ensure,
+        (plan.start_sq, needed),
+        reporting,
+        progress,
+    )
+    .await?;
     let base = clip_row(clip_id, &status, &plan, spare);
     let clip = ClipRow {
         clip: NewClip {
@@ -471,9 +544,15 @@ async fn build_draft<E: Ensure>(
     };
     let range = match assembler.plan(&clip, &plan.cut) {
         Err(AcquireError::Cut(CutError::ShortOfFragments { .. })) => {
-            for itag in tracks {
-                ensure.ensure(row, itag, needed + 1, spare).await?;
-            }
+            fetch_reporting(
+                &watch,
+                row,
+                ensure,
+                (needed + 1, spare),
+                reporting,
+                progress,
+            )
+            .await?;
             assembler.plan(&clip, &plan.cut)?
         }
         planned => planned?,
@@ -485,10 +564,12 @@ async fn build_draft<E: Ensure>(
         },
         ..clip
     };
+    progress(work.fraction(work.fetch, 0.0));
     let report = assembler
-        .build(&clip, range, tags, plan.cut.named_at)
+        .build(&clip, range, tags, plan.cut.named_at, &|seconds| {
+            progress(work.fraction(work.fetch, seconds));
+        })
         .await?;
-    progress(BUILT);
     let boundaries = confirmed_boundaries(library, &status, plan.start)?;
     let output_path = report.folder.to_string_lossy().to_string();
     let finished = lock(&library.database)?.finish_export(

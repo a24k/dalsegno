@@ -295,6 +295,7 @@ impl Assembler<'_> {
         range: FragmentRange,
         tags: Tags,
         named_at: i64,
+        on_time: &(dyn Fn(f64) + Send + Sync),
     ) -> Result<CutReport, AcquireError> {
         let name = clip.clip.name.clone();
         let directory = self.library.work.join(format!("clip-{}", clip.id));
@@ -315,13 +316,16 @@ impl Assembler<'_> {
         let output = folder.join(format!("{name}.mp4"));
         let duration = clip.clip.duration;
         self.tools
-            .assemble(&Assembly {
-                video: video.clone(),
-                audio: audio.clone(),
-                duration: format!("{duration:.3}"),
-                tags: tags.clone(),
-                output: output.clone(),
-            })
+            .assemble_with_progress(
+                &Assembly {
+                    video: video.clone(),
+                    audio: audio.clone(),
+                    duration: format!("{duration:.3}"),
+                    tags: tags.clone(),
+                    output: output.clone(),
+                },
+                on_time,
+            )
             .await?;
         let found = verify(
             &self.tools.probe(&output).await?,

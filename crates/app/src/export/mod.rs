@@ -8,6 +8,7 @@ mod poster;
 mod publish;
 #[cfg(test)]
 mod tests;
+mod work;
 
 pub(crate) use candidates::MARGIN_SECONDS as CANDIDATE_MARGIN_SECONDS;
 pub use candidates::RefineReport;

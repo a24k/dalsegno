@@ -203,7 +203,8 @@ library.
 
 A running job that reports progress shows its share done and, from its pace so far, about how
 long is left. Backfill reports after each 500 fragments, and export after each step, and the API
-returns it as `progress` from 0 to 1.
+returns it as `progress` from 0 to 1. An export's progress counts only the fragments still to
+fetch and the build, weighted by their expected time.
 
 A stream shows its holes as fragments, of every format: `open_fragments` are in gaps still to be
 filled, and `lost_fragments` in gaps that left the DVR first, which stay holes. `status` shows them
