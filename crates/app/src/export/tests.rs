@@ -16,6 +16,9 @@ use serde_json::json;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 use tempfile::{TempDir, tempdir};
 use wiremock::matchers::{method, path_regex};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -28,6 +31,8 @@ const NAMED_AT: i64 = 1_793_372_160;
 const NAME: &str = "Example TV 20261030-2356 追加分 (2026)";
 const VIDEO_ITAG: u32 = 248;
 const AUDIO_ITAG: u32 = 140;
+const PLENTY: u64 = 100 * 1024 * 1024 * 1024;
+const WATCH_INTERVAL: Duration = Duration::from_millis(10);
 
 struct Setup {
     root: TempDir,
@@ -306,6 +311,132 @@ async fn a_built_clip_is_not_built_again() {
     let again = export_stored(&setup, id, &built(), None).await;
 
     assert!(matches!(again, Err(AcquireError::InvalidRequest(_))));
+}
+
+/// Makes the free space of every directory whatever `free` holds, which a test can change.
+fn with_free_space(setup: &mut Setup, free: &Arc<AtomicU64>) {
+    let free = Arc::clone(free);
+    setup.library.disk =
+        DiskSpace::reading(move |_| Ok(free.load(Ordering::SeqCst)), WATCH_INTERVAL);
+}
+
+#[tokio::test]
+async fn the_proposal_says_how_much_space_the_export_needs() {
+    let Some(mut setup) = setup() else {
+        return;
+    };
+    with_free_space(&mut setup, &Arc::new(AtomicU64::new(PLENTY)));
+    let id = draft(&setup);
+
+    let space = export_proposal(&setup.library, id, &ExportRequest::default())
+        .unwrap()
+        .space;
+
+    assert_eq!(
+        (space.free, space.reserve),
+        (PLENTY, RECORDING_RESERVE_BYTES)
+    );
+    assert!(space.enough);
+    assert!(space.needed > 0 && space.needed < PLENTY);
+}
+
+#[tokio::test]
+async fn an_export_is_refused_when_the_disk_is_short_of_the_reserve() {
+    let Some(mut setup) = setup() else {
+        return;
+    };
+    let free = Arc::new(AtomicU64::new(RECORDING_RESERVE_BYTES));
+    with_free_space(&mut setup, &free);
+    let id = draft(&setup);
+
+    let result = export_stored(&setup, id, &built(), None).await;
+
+    assert!(
+        matches!(result, Err(AcquireError::NoSpace { .. })),
+        "{result:?}"
+    );
+    let proposal = export_proposal(&setup.library, id, &ExportRequest::default()).unwrap();
+    assert!(!proposal.space.enough);
+    assert!(!setup.library.work.join(format!("clip-{id}")).exists());
+}
+
+#[tokio::test]
+async fn an_export_stops_when_the_space_runs_out_while_it_runs() {
+    let Some(mut setup) = setup() else {
+        return;
+    };
+    let free = Arc::new(AtomicU64::new(PLENTY));
+    with_free_space(&mut setup, &free);
+    let id = draft(&setup);
+    let directory = setup.library.work.join(format!("clip-{id}"));
+    fs::create_dir_all(&directory).unwrap();
+    fs::write(directory.join("video.webm"), b"half").unwrap();
+    let ensure = Using(async |_: &StreamRow, _, _, _| {
+        free.store(1024, Ordering::SeqCst);
+        std::future::pending().await
+    });
+
+    let result = export_with(
+        &setup.library,
+        &setup.tools,
+        id,
+        &built(),
+        None,
+        &ensure,
+        &|_: f64| {},
+    )
+    .await;
+
+    assert!(
+        matches!(result, Err(AcquireError::SpaceRanOut { .. })),
+        "{result:?}"
+    );
+    assert!(!directory.exists());
+}
+
+#[tokio::test]
+async fn a_failed_build_leaves_no_work_directory_and_keeps_the_fragments() {
+    let Some(setup) = setup() else {
+        return;
+    };
+    let id = draft(&setup);
+    let directory = setup.library.work.join(format!("clip-{id}"));
+    fs::create_dir_all(&directory).unwrap();
+    fs::write(directory.join("audio.m4a"), b"half").unwrap();
+    let ensure = Using(async |_: &StreamRow, _, _, _| Err(AcquireError::Task));
+
+    let result = export_with(
+        &setup.library,
+        &setup.tools,
+        id,
+        &built(),
+        None,
+        &ensure,
+        &|_: f64| {},
+    )
+    .await;
+
+    assert!(matches!(result, Err(AcquireError::Task)));
+    assert!(!directory.exists());
+    assert!(setup.library.store.contains(1, VIDEO_ITAG, START_SQ));
+    assert!(setup.library.store.contains(1, AUDIO_ITAG, START_SQ));
+}
+
+#[tokio::test]
+async fn a_successful_build_keeps_its_work_directory() {
+    let Some(setup) = setup() else {
+        return;
+    };
+    let id = draft(&setup);
+
+    let report = build(&setup, id).await;
+
+    assert!(
+        report
+            .folder
+            .starts_with(setup.library.work.join(format!("clip-{id}")))
+    );
+    assert!(report.folder.exists());
 }
 
 #[tokio::test]

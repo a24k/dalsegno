@@ -1,6 +1,7 @@
 //! Adapters for external tools and services.
 
 pub mod api;
+pub mod disk;
 pub mod ffmpeg;
 pub mod fragments;
 pub mod http;

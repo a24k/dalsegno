@@ -1,5 +1,13 @@
 import { describe, expect, test } from 'vitest'
-import { blockers, exportBody, formFromProposal, needsLengthAccepted, proposalOff } from './export'
+import {
+  blockers,
+  gib,
+  spaceText,
+  exportBody,
+  formFromProposal,
+  needsLengthAccepted,
+  proposalOff,
+} from './export'
 import type { ExportProposal } from './types'
 
 const PROPOSAL: ExportProposal = {
@@ -15,6 +23,7 @@ const PROPOSAL: ExportProposal = {
   named_at: 1796128710,
   air: null,
   period: null,
+  space: { needed: 2 * 1024 ** 3, free: 100 * 1024 ** 3, reserve: 10 * 1024 ** 3, enough: true },
   name_taken: false,
 }
 
@@ -150,5 +159,26 @@ describe('the length of a cycle', () => {
 
   test('passes when it is one period long', () => {
     expect(needsLengthAccepted(CYCLE)).toBe(false)
+  })
+})
+
+describe('disk space', () => {
+  const SHORT: ExportProposal = {
+    ...PROPOSAL,
+    space: { needed: 50 * 1024 ** 3, free: 40 * 1024 ** 3, reserve: 10 * 1024 ** 3, enough: false },
+  }
+
+  test('reads in GiB', () => {
+    expect(gib(1.25 * 1024 ** 3)).toBe('1.3 GiB')
+    expect(gib(1_806_496)).toBe('2 MiB')
+    expect(spaceText(SHORT.space)).toBe(
+      'needs about 50.0 GiB and keeps 10.0 GiB for recording, with 40.0 GiB free',
+    )
+  })
+
+  test('blocks an export the disk has no room for', () => {
+    expect(blockers(SHORT, formFromProposal(SHORT, true), true)).toEqual([
+      'The disk is short of room: needs about 50.0 GiB and keeps 10.0 GiB for recording, with 40.0 GiB free. Free some space and reload.',
+    ])
   })
 })

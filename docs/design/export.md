@@ -51,6 +51,15 @@ A clip is exported from its draft by one `export` job (ffmpeg class), which the 
 6. With `publish`, transfer and ask Plex as below. Without it, the folder waits in the work area,
    and a later export of the clip only publishes it.
 
+Recording must never wait on an export, so 10 GiB stay free for it. Before the job is queued, the
+fragments still to fetch (the average stored size of each track for each missing one) and twice
+the range's size for the build (the joined files and the mp4) are compared with the free space of
+the fragment store and the work area, together when they share a filesystem. Short of that plus the
+reserve, the export is refused (`no_space`). A running export reads the free space every 10 s and
+stops, ffmpeg with it, when either directory falls under the reserve. A build that fails for any
+reason removes the clip's work directory, never the stored fragments; a built clip waiting to be
+published keeps its folder.
+
 The job records its progress after each step. A failure before step 5 leaves the draft as it was,
 so the operator can move its edges and export again.
 

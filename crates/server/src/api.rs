@@ -153,6 +153,9 @@ impl From<AcquireError> for ApiError {
             AcquireError::InvalidRequest(message) => {
                 Self::new(StatusCode::CONFLICT, "invalid_request", message)
             }
+            error @ (AcquireError::NoSpace { .. } | AcquireError::SpaceRanOut { .. }) => {
+                Self::new(StatusCode::CONFLICT, "no_space", &error.to_string())
+            }
             AcquireError::NotFound(_) => Self::not_found(),
             AcquireError::NameTaken(name) => Self::new(
                 StatusCode::CONFLICT,
