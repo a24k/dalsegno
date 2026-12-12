@@ -9,6 +9,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::Command;
 
 const DETECT_TIMEOUT: Duration = Duration::from_secs(1800);
@@ -19,6 +20,7 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(120);
 /// ffmpeg's complaint about concatenated WebM, which is expected.
 const EXPECTED_WARNING: &str = "unknown-length element";
 const STDERR_TAIL_LINES: usize = 5;
+const MICROSECONDS_PER_SECOND: f64 = 1_000_000.0;
 
 /// The filter that tiles a video into the sprite `layout` describes.
 fn sprite_filter(layout: &SpriteLayout) -> String {
@@ -126,9 +128,17 @@ impl Ffmpeg {
 
     /// Writes the mp4 of a cut, with the index at the front.
     pub async fn assemble(&self, job: &Assembly) -> Result<(), ToolError> {
-        run(&self.ffmpeg, &assembly_args(job), ASSEMBLE_TIMEOUT)
-            .await
-            .map(|_| ())
+        self.assemble_with_progress(job, &|_| {}).await
+    }
+
+    /// Writes the mp4 of a cut, and calls `on_time` with the seconds of output ffmpeg has
+    /// written so far.
+    pub async fn assemble_with_progress(
+        &self,
+        job: &Assembly,
+        on_time: &(dyn Fn(f64) + Send + Sync),
+    ) -> Result<(), ToolError> {
+        run_with_progress(&self.ffmpeg, &assembly_args(job), ASSEMBLE_TIMEOUT, on_time).await
     }
 
     /// Saves one frame as a jpg, as an addition's poster.
@@ -299,6 +309,9 @@ fn assembly_args(job: &Assembly) -> Vec<OsString> {
         "-v".into(),
         "warning".into(),
         "-y".into(),
+        "-progress".into(),
+        "pipe:1".into(),
+        "-nostats".into(),
         "-i".into(),
         job.video.as_os_str().to_owned(),
         "-i".into(),
@@ -400,6 +413,72 @@ async fn run(program: &Path, args: &[OsString], limit: Duration) -> Result<Outpu
     )))
 }
 
+/// Runs `program` with its progress on stdout, and calls `on_time` for each time it reports.
+async fn run_with_progress(
+    program: &Path,
+    args: &[OsString],
+    limit: Duration,
+    on_time: &(dyn Fn(f64) + Send + Sync),
+) -> Result<(), ToolError> {
+    let name = program
+        .file_name()
+        .unwrap_or(program.as_os_str())
+        .to_string_lossy()
+        .into_owned();
+    let not_run = |error: std::io::Error| ToolError::NotRun(name.clone(), error.kind().to_string());
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(not_run)?;
+    let (Some(stdout), Some(mut stderr)) = (child.stdout.take(), child.stderr.take()) else {
+        return Err(ToolError::NotRun(name, "no pipes".to_string()));
+    };
+    let work = async {
+        let mut lines = BufReader::new(stdout).lines();
+        let read_progress = async {
+            while let Some(line) = lines.next_line().await? {
+                if let Some(seconds) = progress_seconds(&line) {
+                    on_time(seconds);
+                }
+            }
+            Ok::<(), std::io::Error>(())
+        };
+        let mut log = Vec::new();
+        let read_log = stderr.read_to_end(&mut log);
+        let (progress, log_read) = tokio::join!(read_progress, read_log);
+        progress?;
+        log_read?;
+        let status = child.wait().await?;
+        Ok::<_, std::io::Error>((status, log))
+    };
+    let (status, log) = tokio::time::timeout(limit, work)
+        .await
+        .map_err(|_| ToolError::NotRun(name.clone(), "timed out".to_string()))?
+        .map_err(not_run)?;
+    if status.success() {
+        return Ok(());
+    }
+    Err(ToolError::Failed(format!(
+        "{name}: {}",
+        stderr_tail(&String::from_utf8_lossy(&log))
+    )))
+}
+
+/// Reads the seconds of output from one line of ffmpeg's `-progress` report. Both keys count
+/// microseconds.
+fn progress_seconds(line: &str) -> Option<f64> {
+    let (key, value) = line.split_once('=')?;
+    if key != "out_time_us" && key != "out_time_ms" {
+        return None;
+    }
+    let microseconds: i64 = value.trim().parse().ok()?;
+    Some(microseconds as f64 / MICROSECONDS_PER_SECOND)
+}
+
 /// Keeps the end of a failure's log, without the warning that every WebM produces.
 fn stderr_tail(stderr: &str) -> String {
     let lines: Vec<&str> = stderr
@@ -483,6 +562,16 @@ mod tests {
         let args = strings(&assembly_args(&hostile));
 
         assert!(args.contains(&"title=a -y /etc/passwd; rm -rf /".to_string()));
+    }
+
+    #[test]
+    fn progress_lines_give_the_seconds_written() {
+        assert_eq!(progress_seconds("out_time_us=12345678"), Some(12.345678));
+        assert_eq!(progress_seconds("out_time_ms=2500000"), Some(2.5));
+        assert_eq!(progress_seconds("out_time_us=N/A"), None);
+        assert_eq!(progress_seconds("out_time=00:00:12.345678"), None);
+        assert_eq!(progress_seconds("progress=continue"), None);
+        assert_eq!(progress_seconds("frame=12"), None);
     }
 
     #[test]
@@ -660,16 +749,25 @@ mod tests {
             .await
             .unwrap();
         let output = dir.path().join("out.mp4");
+        let times = std::sync::Mutex::new(Vec::new());
         tools
-            .assemble(&Assembly {
-                video: video.clone(),
-                audio,
-                duration: "6.000".to_string(),
-                output: output.clone(),
-                ..job()
-            })
+            .assemble_with_progress(
+                &Assembly {
+                    video: video.clone(),
+                    audio,
+                    duration: "6.000".to_string(),
+                    output: output.clone(),
+                    ..job()
+                },
+                &|seconds| times.lock().unwrap().push(seconds),
+            )
             .await
             .unwrap();
+        let times = times.into_inner().unwrap();
+        assert!(
+            times.last().is_some_and(|last| (last - 6.0).abs() < 0.5),
+            "{times:?}"
+        );
         let frame = dir.path().join("poster.jpg");
         tools.extract_frame(&video, 1.0, &frame).await.unwrap();
         let sheet = dir.path().join("sheet.jpg");
