@@ -567,12 +567,16 @@ a.button.primary {
   font-size: var(--text-sm);
 }
 
-/* Notices: a tinted box with a bar at the start, and the words carry the meaning. */
+/*
+ * Notices: a tinted box with a bar at the start, and the words carry the meaning. A notice is
+ * as wide as its words, up to the line it sits on.
+ */
 
 [role='alert'],
 [role='note'],
 div[role='status'] > p {
-  max-width: 60rem;
+  width: fit-content;
+  max-width: 100%;
   margin-block: var(--space-2);
   padding: var(--space-2) var(--space-3);
   border-left: 4px solid;

@@ -2,7 +2,6 @@ import { describe, expect, test } from 'vitest'
 import {
   axisLength,
   boundaryLabel,
-  isWide,
   place,
   placePoint,
   regionLabel,
@@ -66,13 +65,6 @@ describe('place', () => {
 describe('placePoint', () => {
   test('puts a video boundary by its distance from the bar start', () => {
     expect(placePoint(NEW_BAR, 10_450, 1_800)).toBeCloseTo(25)
-  })
-})
-
-describe('isWide', () => {
-  test('keeps the label in the title when the block is narrow', () => {
-    expect(isWide({ left: 0, width: 4 })).toBe(false)
-    expect(isWide({ left: 0, width: 30 })).toBe(true)
   })
 })
 

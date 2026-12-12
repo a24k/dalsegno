@@ -62,7 +62,7 @@ estimation, lag tracking and version comparison must return the known values.
 
 ## M4 Cutting from the CLI
 
-`ensure-range`, candidates, contact sheet, period refinement, assembly, naming, folder
+`ensure-range`, candidates, seek-bar thumbnails, period refinement, assembly, naming, folder
 output, transfer, Plex rescan and confirmation.
 
 Results are in [reference/m4-verification.md](reference/m4-verification.md).

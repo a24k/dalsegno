@@ -3,6 +3,7 @@
 //! Every call takes an argument vector, so nothing passes through a shell.
 
 use crate::tools::ToolError;
+use dalsegno_core::export::SpriteLayout;
 use serde::Deserialize;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -18,6 +19,21 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(120);
 /// ffmpeg's complaint about concatenated WebM, which is expected.
 const EXPECTED_WARNING: &str = "unknown-length element";
 const STDERR_TAIL_LINES: usize = 5;
+
+/// The filter that tiles a video into the sprite `layout` describes.
+fn sprite_filter(layout: &SpriteLayout) -> String {
+    let SpriteLayout {
+        interval,
+        columns,
+        rows,
+        tile_width: w,
+        tile_height: h,
+        ..
+    } = layout;
+    format!(
+        "fps=fps=1/{interval}:round=down,scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,tile={columns}x{rows}"
+    )
+}
 
 const BLACK_FILTER: &str = "blackdetect=d=0.03:pix_th=0.15:pic_th=0.90";
 
@@ -161,8 +177,13 @@ impl Ffmpeg {
         run(&self.ffmpeg, &args, FRAME_TIMEOUT).await.map(|_| ())
     }
 
-    /// Saves a grid of frames one every few seconds, for choosing a boundary by eye.
-    pub async fn contact_sheet(&self, video: &Path, output: &Path) -> Result<(), ToolError> {
+    /// Saves a sprite of evenly spaced thumbnails, for choosing a boundary by eye.
+    pub async fn sprite(
+        &self,
+        video: &Path,
+        output: &Path,
+        layout: &SpriteLayout,
+    ) -> Result<(), ToolError> {
         let args = args_of([
             "-v".into(),
             "error".into(),
@@ -170,7 +191,7 @@ impl Ffmpeg {
             "-i".into(),
             video.into(),
             "-vf".into(),
-            "fps=1,scale=320:-2,tile=6x7".into(),
+            sprite_filter(layout).into(),
             "-frames:v".into(),
             "1".into(),
             "-q:v".into(),
@@ -393,8 +414,18 @@ fn stderr_tail(stderr: &str) -> String {
 mod tests {
     use super::*;
     use crate::tools::find_program;
-    use dalsegno_core::export::{parse_black, parse_silence};
+    use dalsegno_core::export::{parse_black, parse_silence, sprite_layout};
     use tempfile::tempdir;
+
+    #[test]
+    fn the_sprite_filter_tiles_the_layout() {
+        let layout = sprite_layout(0.0, 180.0).unwrap();
+
+        assert_eq!(
+            sprite_filter(&layout),
+            "fps=fps=1/1.5:round=down,scale=160:90:force_original_aspect_ratio=decrease,pad=160:90:(ow-iw)/2:(oh-ih)/2,tile=10x12"
+        );
+    }
 
     fn job() -> Assembly {
         Assembly {
@@ -642,7 +673,8 @@ mod tests {
         let frame = dir.path().join("poster.jpg");
         tools.extract_frame(&video, 1.0, &frame).await.unwrap();
         let sheet = dir.path().join("sheet.jpg");
-        tools.contact_sheet(&video, &sheet).await.unwrap();
+        let layout = sprite_layout(0.0, 6.0).unwrap();
+        tools.sprite(&video, &sheet, &layout).await.unwrap();
 
         let near_three = |start: f64| (start - 3.0).abs() < 0.2;
         assert!(near_three(parse_black(&black)[0].start), "{black}");

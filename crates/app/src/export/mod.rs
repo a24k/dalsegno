@@ -12,7 +12,9 @@ mod tests;
 pub(crate) use candidates::MARGIN_SECONDS as CANDIDATE_MARGIN_SECONDS;
 pub use candidates::RefineReport;
 pub use cut::{CutReport, TagEdits};
-pub use dalsegno_core::export::{DEFAULT_SUFFIX, DEFAULT_TEMPLATE, ExportKind, given_name};
+pub use dalsegno_core::export::{
+    DEFAULT_SUFFIX, DEFAULT_TEMPLATE, ExportKind, SpriteLayout, given_name, sprite_layout,
+};
 pub use dalsegno_core::redact::Redacted;
 pub use dalsegno_io::transfer::Ownership;
 pub use dalsegno_store::programs::NewProgram;

@@ -3,8 +3,6 @@
 import { clock } from './format'
 import type { Bar, BarRegion, Comparison, RegionClass } from './types'
 
-/** A region narrower than this share of the axis keeps its label in the `title` only. */
-const WIDE_PERCENT = 9
 const MINUTE = 60
 /** The most labelled ticks the axis shows; the rest are plain marks. */
 const MOST_LABELS = 12
@@ -34,11 +32,6 @@ export function place(bar: Bar, region: BarRegion, axis: number): Placement {
 /** Where a point inside a bar, such as a video boundary, goes on the axis. */
 export function placePoint(bar: Bar, time: number, axis: number): number {
   return percentOf(time - bar.start, axis)
-}
-
-/** Whether a block is wide enough to hold its label. */
-export function isWide(placement: Placement): boolean {
-  return placement.width >= WIDE_PERCENT
 }
 
 /** A tick on the axis: its place in percent, and its label when it has one. */

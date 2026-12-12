@@ -3,7 +3,6 @@
   import {
     axisLength,
     boundaryLabel,
-    isWide,
     place,
     placePoint,
     regionLabel,
@@ -23,7 +22,18 @@
     toggle: (bar: BarName, index: number) => void
   } = $props()
 
+  /** The chip that says a block's region in full, while the pointer or focus is on it. */
+  let chip = $state<{ bar: BarName; left: number; text: string } | null>(null)
+
   let axis = $derived(axisLength(comparison))
+
+  function show(bar: BarName, placement: { left: number; width: number }, text: string): void {
+    chip = { bar, left: placement.left + placement.width / 2, text }
+  }
+
+  function hide(): void {
+    chip = null
+  }
   let marks = $derived(ticks(axis))
 </script>
 
@@ -37,12 +47,15 @@
         class="block"
         data-class={region.class}
         style="left: {placement.left}%; width: {placement.width}%"
-        title={regionName(bar, region)}
         aria-label={regionName(bar, region)}
         aria-pressed={isSelected(selection, name, index)}
         onclick={() => toggle(name, index)}
+        onpointerenter={() => show(name, placement, regionName(bar, region))}
+        onpointerleave={hide}
+        onfocus={() => show(name, placement, regionName(bar, region))}
+        onblur={hide}
       >
-        {#if isWide(placement)}{regionLabel(region)}{/if}
+        {regionLabel(region)}
       </button>
     {/each}
     {#each bar.regions as region (region.id)}
@@ -56,6 +69,9 @@
         ></span>
       {/each}
     {/each}
+    {#if chip?.bar === name}
+      <span class="chip" style="left: {chip.left}%" aria-hidden="true">{chip.text}</span>
+    {/if}
   </div>
 {/snippet}
 

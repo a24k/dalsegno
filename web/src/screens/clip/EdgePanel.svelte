@@ -107,6 +107,7 @@
         edgeTime={saved}
         {playhead}
         label="Seek the {edge} preview"
+        sheet="/api/v1/clips/{clipId}/sheet?edge={edge}&v={version}"
         {seek}
         set={setToPlayhead}
       />
@@ -157,18 +158,6 @@
       {/if}
     </div>
   </div>
-  <div class="sheet">
-    {#if report}
-      <!-- Folded, as it is long; seek-bar thumbnails take its place later (#85). -->
-      <details>
-        <summary>Contact sheet</summary>
-        <img
-          alt="Contact sheet around the {edge}"
-          src="/api/v1/clips/{clipId}/sheet?edge={edge}&v={version}"
-        />
-      </details>
-    {/if}
-  </div>
 </section>
 
 <style>
@@ -178,8 +167,7 @@
     grid-template-columns: minmax(0, 3fr) minmax(18rem, 2fr);
     grid-template-areas:
       'heading heading'
-      'player side'
-      'sheet sheet';
+      'player side';
     gap: var(--space-3) var(--space-5);
     align-items: start;
   }
@@ -206,18 +194,13 @@
     margin: 0;
   }
 
-  .sheet {
-    grid-area: sheet;
-  }
-
   @media (max-width: 60rem) {
     .panel {
       grid-template-columns: minmax(0, 1fr);
       grid-template-areas:
         'heading'
         'player'
-        'side'
-        'sheet';
+        'side';
     }
   }
 
@@ -229,10 +212,6 @@
   video {
     width: 100%;
     background: #000;
-  }
-
-  img {
-    max-width: 100%;
   }
 
   .set {

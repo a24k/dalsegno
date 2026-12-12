@@ -1,4 +1,4 @@
-//! What the boundary editor needs for a draft clip: per edge a preview, a contact sheet and
+//! What the boundary editor needs for a draft clip: per edge a preview, a thumbnail sprite and
 //! the candidates around it, and for a cycle its measured period (FR-E2, FR-E3, FR-E4).
 //!
 //! Each edge has a folder of work files, and `report.json` is written last, so its presence
@@ -8,7 +8,9 @@ use super::candidates::{Ensure, MARGIN_SECONDS, examine, neighbourhood, refine_w
 use crate::acquisition::{Acquisition, Library};
 use crate::error::AcquireError;
 use crate::fetch::lock;
-use dalsegno_core::export::{EndCandidate, Interval, Keyframe, RefinedPeriod, StartCandidate};
+use dalsegno_core::export::{
+    EndCandidate, Interval, Keyframe, RefinedPeriod, SpriteLayout, StartCandidate, sprite_layout,
+};
 use dalsegno_io::ffmpeg::Ffmpeg;
 use dalsegno_store::clips::{ClipKind, ClipState, ClipStatus};
 use dalsegno_store::jobs::{JobClass, NewJob};
@@ -73,7 +75,7 @@ pub enum EdgeFile {
     Report,
     /// The video to play.
     Preview,
-    /// Frames of the window, to choose by eye.
+    /// Thumbnails of the window, evenly spaced, for the seek bar.
     Sheet,
 }
 
@@ -140,6 +142,9 @@ pub struct EdgeReport {
     pub ends: Vec<EndCandidate>,
     /// Whether silence had to be loosened to find anything.
     pub relaxed: bool,
+    /// How the thumbnails sit in the sheet image; absent in reports made before it.
+    #[serde(default)]
+    pub sprite: Option<SpriteLayout>,
 }
 
 /// The period of a cycle clip, measured from the clip's start (FR-E3).
@@ -170,10 +175,14 @@ pub struct EditorState {
 
 /// Whether a report still serves an edge at `time`: the edge lies within the reach of the time
 /// the report was made around. The job centres the neighbourhood on the edge, so a report stays
-/// current even where the stored data, and so its window, ends.
+/// current even where the stored data, and so its window, ends. A report made before thumbnails
+/// lacks a sprite its window could have, so it is made again.
 pub fn is_edge_current(report: Option<&EdgeReport>, time: f64) -> bool {
-    report
-        .is_some_and(|report| (time - report.around).abs() <= MARGIN_SECONDS - STALE_MARGIN_SECONDS)
+    report.is_some_and(|report| {
+        (time - report.around).abs() <= MARGIN_SECONDS - STALE_MARGIN_SECONDS
+            && (report.sprite.is_some()
+                || sprite_layout(report.window.start, report.window.end).is_none())
+    })
 }
 
 /// Whether a period was measured from this start.
@@ -321,9 +330,16 @@ impl Library {
                 &directory.join(EdgeFile::Preview.name()),
             )
             .await?;
-        tools
-            .contact_sheet(&place.video, &directory.join(EdgeFile::Sheet.name()))
-            .await?;
+        let sprite = sprite_layout(place.video_start(), place.end());
+        if let Some(layout) = &sprite {
+            tools
+                .sprite(
+                    &place.video,
+                    &directory.join(EdgeFile::Sheet.name()),
+                    layout,
+                )
+                .await?;
+        }
         let report = EdgeReport {
             around: time,
             window: Window {
@@ -337,6 +353,7 @@ impl Library {
             starts: found.starts,
             ends: found.ends,
             relaxed: found.relaxed,
+            sprite,
         };
         let bytes = serde_json::to_vec(&report).map_err(|_| AcquireError::Task)?;
         blocking(move || write_atomic(&report_path, &bytes)).await
@@ -676,7 +693,39 @@ mod tests {
             starts: Vec::new(),
             ends: Vec::new(),
             relaxed: false,
+            sprite: sprite_layout(start, end),
         }
+    }
+
+    #[test]
+    fn a_report_made_before_sprites_is_stale_so_its_thumbnails_get_made() {
+        let old = EdgeReport {
+            sprite: None,
+            ..report(1_000.0, 1_040.0)
+        };
+
+        assert!(!is_edge_current(Some(&old), 1_020.0));
+    }
+
+    #[test]
+    fn a_report_of_an_empty_window_needs_no_sprite() {
+        let empty = EdgeReport {
+            around: 1_000.0,
+            sprite: None,
+            ..report(1_000.0, 1_000.0)
+        };
+
+        assert!(is_edge_current(Some(&empty), 1_000.0));
+    }
+
+    #[test]
+    fn a_report_made_before_sprites_still_parses() {
+        let old = r#"{"around":1020.0,"window":{"start":1000.0,"end":1040.0},"preview_start":1000.0,
+            "keyframes":[],"black":[],"silence":[],"starts":[],"ends":[],"relaxed":false}"#;
+
+        let parsed: EdgeReport = serde_json::from_str(old).unwrap();
+
+        assert_eq!(parsed.sprite, None);
     }
 
     #[test]

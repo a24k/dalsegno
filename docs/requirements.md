@@ -140,7 +140,7 @@ from [roadmap.md](roadmap.md).
 | FR-U1 | Dashboard: stream states, current period, open changes with DVR time left, recent jobs. | M | 6 |
 | FR-U2 | Stream management: add, start, stop, edit metadata, link to program, known material. | M | 6 |
 | FR-U3 | Change detail: side-by-side version strip colour-coded by class, video boundaries inside each region, candidates, self-check results. | M | 6 |
-| FR-U4 | Boundary editor: preview with black, silence and keyframe marks; keyframe snapping; numeric entry; contact sheet. A cut may start and end anywhere, not only at the edges of a region. | M | 6 |
+| FR-U4 | Boundary editor: preview with black, silence and keyframe marks; keyframe snapping; numeric entry; thumbnails on the seek bar. A cut may start and end anywhere, not only at the edges of a region. | M | 6 |
 | FR-U5 | Export: name, metadata, poster frame, run, progress, Plex confirmation. | M | 6 |
 | FR-U6 | Jobs and logs; settings and diagnostics (same content as `doctor`). | M | 6 |
 | FR-U7 | Preview playback supports HTTP Range and works in Safari through generated H.264 clips. | M | 6 |
