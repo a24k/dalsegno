@@ -1,8 +1,8 @@
 # M6 verification
 
 Results for the exit criterion in [roadmap.md](../roadmap.md): the flows in the requirements'
-section 3 complete using only the UI. The run was on 0.6.0-rc.14, against the reference stream in
-production, from the Web UI alone (D-32).
+section 3 complete using only the UI. The run began on 0.6.0-rc.14 and ended on 0.6.0-rc.19,
+against the reference stream in production, from the Web UI alone (D-32).
 
 <!-- DRAFT: the figures below are filled in from the run. -->
 
@@ -10,11 +10,23 @@ production, from the Web UI alone (D-32).
 
 | Flow | Result |
 | --- | --- |
-| 1. Routine: record, analyse, prefetch, notify | TODO |
+| 1. Routine: record, analyse, prefetch, notify | Ran on its own throughout; changes were posted, and the change screen opened from a post |
 | 2. Export an addition, from the notification to Plex | Done with change 19's new part, clip 5, from the first airing in the DVR to a playing Plex item |
 | 3. Export a full cycle | TODO |
 | 4. Investigate with the CLI | Not part of the UI criterion; the CLI goes through the same API (D-17) |
 | Each screen in Safari | Done, including preview playback in the boundary editor |
+
+## Routine
+
+The service has recorded the reference stream since 2026-11-03, through every M6 release
+candidate deployed. By 2026-12-12 it had seen 19 changes: 11 confirmed and 8 dismissed after a
+whole cycle matched the old version. Each confirmed change was posted to Mattermost, and changes
+18 and 19 had their new audio prefetched from the DVR within a minute of being confirmed. Every
+analysis and feature job on the jobs screen had succeeded.
+
+On 2026-12-12 the disk filled during the first whole-cycle export (below). Recording went to
+`error` while yt-dlp could not write, and came back on its own once the disk was grown, with no
+fragment lost.
 
 ## Export an addition
 
@@ -65,19 +77,29 @@ The release candidates from rc.9 to rc.14 came from running these flows on the h
 | Version chips ran past the card; using a candidate left the playhead behind | #89, in rc.14 |
 | The two version bars started at unrelated points of the loop | #90, in rc.14 |
 
-The run itself found these, filed for M6 before the release:
+The run itself found these, fixed before the release:
 
-| Found | Issue |
+| Found | Fix |
 | --- | --- |
-| A change's post names the change only in its link, and nothing is posted when an export finishes | #93 |
-| An export proposes no date without a content date, a cycle no description; the poster preview runs past the card; Plex shows no audio language | #94 |
-| A suggested whole cycle starts mid-song, its edges move apart, and a cycle longer than its period passes unnoticed | #95 |
-| An export's progress sits at 5 % through a fetch of hours | #96 |
+| A change's post names the change only in its link, and nothing is posted when an export finishes | #93, in rc.15 |
+| An export proposes no date without a content date, a cycle no description; the poster preview runs past the card | #94, in rc.15 |
+| An export's progress sits at 5 % through a fetch of hours | #96, in rc.16 |
+| A suggested whole cycle starts mid-song, its edges move apart, and a cycle longer than its period passes unnoticed | #95, in rc.17 |
+| A failed job's long reason stretched the jobs table | in rc.17, with #95 |
+| A whole-cycle export filled the disk, and recording stopped with it | #100, in rc.19 |
+| Saving an edge that remakes its preview looked like losing it | #102, in rc.18 |
+
+Plex shows no audio language for an exported clip; tagging it is #97, with no milestone.
 
 Changes 17 and 18 turned out to be one passing slip of about 4 s inside a long part, not two
 playlist changes. Telling such a slip from a replacement is #91, in milestone 7.
 
 ## Not exercised
 
-TODO: say plainly what could not be run, and why. Plex is not asked by the service on the
-homelab (no `DALSEGNO_PLEX_*`); it finds the files by scanning the library.
+- **Asking Plex**: the homelab sets no `DALSEGNO_PLEX_*`, so the service never asked Plex to
+  scan or polled for the item; Plex found each file by scanning the library itself. The request
+  and the poll run only against the fake Plex of the end-to-end tests.
+- **A change whose first airing has left the DVR**: change 15's addition was cut from the latest
+  cycle in M6's export work (#76), but not again during this run.
+- **Running out of space**: the check before an export and the stop while it runs (#100) came
+  after the disk filled; they are covered by tests, not by filling the homelab's disk again.
