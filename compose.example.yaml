@@ -2,7 +2,7 @@
 services:
   dalsegno:
     # A release line, so that updates are a decision. See D-32 before going back to an older one.
-    image: ghcr.io/a24k/dalsegno:0.5
+    image: ghcr.io/a24k/dalsegno:0.6
     restart: unless-stopped
     # Root by default, which can create /data and give exports an owner with --owner. If the
     # library is on NFS with root squashing, run as its owner instead, and give ./data that owner
