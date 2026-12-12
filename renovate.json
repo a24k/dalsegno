@@ -1,0 +1,63 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", ":semanticCommitTypeAll(chore)"],
+  "timezone": "Asia/Tokyo",
+  "schedule": ["before 9am on monday"],
+  "minimumReleaseAge": "3 days",
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 9am on the first day of the month"]
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "The yt-dlp release the image downloads",
+      "managerFilePatterns": ["/^Dockerfile$/"],
+      "matchStrings": ["ARG YTDLP_VERSION=(?<currentValue>\\S+)"],
+      "depNameTemplate": "yt-dlp/yt-dlp",
+      "datasourceTemplate": "github-releases",
+      "versioningTemplate": "loose"
+    },
+    {
+      "customType": "regex",
+      "description": "The Deno release the image downloads, which yt-dlp runs",
+      "managerFilePatterns": ["/^Dockerfile$/"],
+      "matchStrings": ["ARG DENO_VERSION=(?<currentValue>\\S+)"],
+      "depNameTemplate": "denoland/deno",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Minor and patch updates of the crates in one PR",
+      "matchManagers": ["cargo"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "Cargo minor and patch"
+    },
+    {
+      "description": "Minor and patch updates of the web app's packages in one PR",
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "npm minor and patch"
+    },
+    {
+      "description": "Minor, patch and digest updates of the GitHub Actions in one PR",
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "GitHub Actions minor and patch"
+    },
+    {
+      "description": "Minor, patch and digest updates of the base images in one PR",
+      "matchManagers": ["dockerfile"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "base images minor and patch"
+    },
+    {
+      "description": "yt-dlp keeps up with YouTube, so its releases come at once, on their own",
+      "matchDepNames": ["yt-dlp/yt-dlp"],
+      "minimumReleaseAge": null,
+      "schedule": ["at any time"]
+    }
+  ]
+}
