@@ -83,20 +83,24 @@
     <p class="muted">There is no other program to link to.</p>
   {:else}
     <form onsubmit={linkExisting}>
-      <label for="link-program">Program</label>
-      <select id="link-program" required bind:value={target}>
-        <option value="">Choose a program</option>
-        {#each others as program (program.id)}
-          <option value={String(program.id)}>{program.short_name} ({program.id})</option>
-        {/each}
-      </select>
+      <div class="field">
+        <label for="link-program">Program</label>
+        <select id="link-program" required bind:value={target}>
+          <option value="">Choose a program</option>
+          {#each others as program (program.id)}
+            <option value={String(program.id)}>{program.short_name} ({program.id})</option>
+          {/each}
+        </select>
+      </div>
       <button type="submit">Link to this program</button>
     </form>
   {/if}
 
-  <h3>New program</h3>
-  <form onsubmit={create}>
-    <ProgramFields bind:form={creating} prefix="new" />
-    <button type="submit">Make the program and link it</button>
-  </form>
+  <details>
+    <summary>Make a new program</summary>
+    <form onsubmit={create}>
+      <ProgramFields bind:form={creating} prefix="new" />
+      <button type="submit">Make the program and link it</button>
+    </form>
+  </details>
 </section>

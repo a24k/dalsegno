@@ -41,34 +41,40 @@
     full stop jump to the previous and next keyframe; Enter on the seek bar sets the edge to the
     playhead; Space plays and pauses.
   </p>
-  <EdgePanel
-    clipId={clip.id}
-    edge="start"
-    report={editor.candidates.start}
-    saved={clip.start}
-    draft={editor.drafts.start}
-    {readOnly}
-    edit={(time) => editor.edit('start', time)}
-  />
-  <EdgePanel
-    clipId={clip.id}
-    edge="end"
-    report={editor.candidates.end}
-    saved={clip.end}
-    draft={editor.drafts.end}
-    {readOnly}
-    edit={(time) => editor.edit('end', time)}
-  />
+  <div class="edges">
+    <EdgePanel
+      clipId={clip.id}
+      edge="start"
+      report={editor.candidates.start}
+      saved={clip.start}
+      draft={editor.drafts.start}
+      {readOnly}
+      edit={(time) => editor.edit('start', time)}
+    />
+    <EdgePanel
+      clipId={clip.id}
+      edge="end"
+      report={editor.candidates.end}
+      saved={clip.end}
+      draft={editor.drafts.end}
+      {readOnly}
+      edit={(time) => editor.edit('end', time)}
+    />
+  </div>
   {#if clip.kind === 'cycle'}
     <Period period={editor.candidates.period} />
   {/if}
   {#if !readOnly}
-    <button type="button" disabled={editor.unsaved.length === 0} onclick={save}>Save</button>
-    {#if editor.unsaved.length > 0}
-      <span class="state" data-state="unsaved">unsaved changes</span>
-    {:else}
-      <a href="/clips/{clip.id}/export">Export</a>
-    {/if}
+    <div class="actions">
+      {#if editor.unsaved.length > 0}
+        <span class="state" data-state="unsaved">unsaved changes</span>
+      {:else}
+        <a class="button" href="/clips/{clip.id}/export">Export</a>
+      {/if}
+      <button type="button" class="primary" disabled={editor.unsaved.length === 0} onclick={save}>
+        Save
+      </button>
+    </div>
   {/if}
 {:else if editor.error}
   <p role="alert">{editor.error}</p>

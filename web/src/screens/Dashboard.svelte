@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { ago, holes, percent, period, timeLeft } from '../lib/format'
+  import { ago, holes, period, timeLeft } from '../lib/format'
+  import JobTable from '../lib/JobTable.svelte'
   import ListState from '../lib/ListState.svelte'
   import { Clock, LiveList } from '../lib/live-list.svelte'
   import { byDeadline, type Change, type Job, type Stream } from '../lib/types'
@@ -101,25 +102,13 @@
 </section>
 
 <section aria-labelledby="jobs-heading">
-  <h2 id="jobs-heading">Recent jobs</h2>
+  <div class="heading">
+    <h2 id="jobs-heading">Recent jobs</h2>
+    <a href="/jobs">All jobs</a>
+  </div>
   <ListState list={jobs} empty="No job has run yet.">
     {#snippet children(items)}
-      <ul class="jobs">
-        {#each items as job (job.id)}
-          <li>
-            <span>Job {job.id}, {job.kind}:</span>
-            <span class="state" data-state={job.state}>{job.state}</span>
-            {#if job.state === 'running' && job.progress !== null}
-              <progress max="1" value={job.progress} aria-label="Job {job.id} progress"></progress>
-              {percent(job.progress)}
-            {/if}
-            <span class="muted">
-              {ago(job.finished_at ?? job.started_at ?? job.created_at, clock.now)}
-            </span>
-          </li>
-        {/each}
-      </ul>
-      <p><a href="/jobs">All jobs</a></p>
+      <JobTable jobs={items} now={clock.now} />
     {/snippet}
   </ListState>
 </section>

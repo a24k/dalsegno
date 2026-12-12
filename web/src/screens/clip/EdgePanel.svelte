@@ -86,76 +86,184 @@
 
 <!-- The keys act only with focus inside the panel, as the help text says. -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<!-- The player on the left, and what to set and choose beside it on the right. -->
 <section class="panel" aria-labelledby="{edge}-heading" onkeydown={key}>
-  <h3 id="{edge}-heading">{heading}</h3>
-  {#if report === null}
-    <p>No preview for this edge yet.</p>
-  {:else}
-    <!-- svelte-ignore a11y_media_has_caption -->
-    <video
-      bind:this={video}
-      bind:currentTime={videoTime}
-      controls
-      preload="metadata"
-      playsinline
-      src="/api/v1/clips/{clipId}/preview?edge={edge}&v={version}"
-    ></video>
-    <SeekBar
-      {report}
-      edgeTime={saved}
-      {playhead}
-      label="Seek the {edge} preview"
-      {seek}
-      set={setToPlayhead}
-    />
-    <p class="muted">
-      Window {timecode(0)} to {timecode(report.window.end - report.window.start)} from stream time
-      {report.window.start.toFixed(1)} s. Playhead {timecode(playhead - report.window.start)}.
-    </p>
-  {/if}
-  <p>
-    Saved {edge}: {saved === null ? 'none' : `${saved.toFixed(3)} s`}
-    {#if isUnsaved}
-      <span class="state" data-state="unsaved">unsaved change</span>
-    {/if}
-  </p>
-  {#if !readOnly}
-    <label>
-      {heading} in seconds of stream time
-      <input type="number" step="0.001" value={entered} oninput={typed} />
-    </label>
-    {#if report && entered !== null}
-      <span class="muted">{timecode(entered - report.window.start)} from the window start</span>
-    {/if}
-    {#if edge === 'start' && entered !== null && report}
-      <p>
-        {#if snapped}
-          Starts at the keyframe at {snapped.time.toFixed(3)} s (sq {snapped.sq}).
-        {:else}
-          No keyframe at or before this time is in the window; the service will find one.
-        {/if}
+  <h2 id="{edge}-heading">{heading}</h2>
+  <div class="player">
+    {#if report === null}
+      <p>No preview for this edge yet.</p>
+    {:else}
+      <!-- svelte-ignore a11y_media_has_caption -->
+      <video
+        bind:this={video}
+        bind:currentTime={videoTime}
+        controls
+        preload="metadata"
+        playsinline
+        src="/api/v1/clips/{clipId}/preview?edge={edge}&v={version}"
+      ></video>
+      <SeekBar
+        {report}
+        edgeTime={saved}
+        {playhead}
+        label="Seek the {edge} preview"
+        {seek}
+        set={setToPlayhead}
+      />
+      <p class="muted hint">
+        Window {timecode(0)} to {timecode(report.window.end - report.window.start)} from stream time
+        {report.window.start.toFixed(1)} s. Playhead {timecode(playhead - report.window.start)}.
       </p>
     {/if}
+  </div>
+  <div class="side">
+    <p>
+      Saved {edge}: {saved === null ? 'none' : `${saved.toFixed(3)} s`}
+      {#if isUnsaved}
+        <span class="state" data-state="unsaved">unsaved change</span>
+      {/if}
+    </p>
+    <div class="controls">
+      {#if !readOnly}
+        <!-- The edge as a number and the way to set it from the playhead, on one row. -->
+        <div class="set">
+          <label>
+            {heading} in seconds of stream time
+            <input type="number" step="0.001" value={entered} oninput={typed} />
+          </label>
+          {#if report}
+            <button type="button" class="primary" onclick={setToPlayhead}>
+              Set {edge} to playhead
+            </button>
+          {/if}
+        </div>
+        {#if report && entered !== null}
+          <p class="muted hint">{timecode(entered - report.window.start)} from the window start</p>
+        {/if}
+        {#if edge === 'start' && entered !== null && report}
+          <p class="muted hint">
+            {#if snapped}
+              Starts at the keyframe at {snapped.time.toFixed(3)} s (sq {snapped.sq}).
+            {:else}
+              No keyframe at or before this time is in the window; the service will find one.
+            {/if}
+          </p>
+        {/if}
+      {/if}
+    </div>
+    <div class="candidates">
+      {#if report}
+        <EdgeCandidates {edge} {report} {readOnly} use={(time) => edit(time)} />
+      {/if}
+    </div>
+  </div>
+  <div class="sheet">
     {#if report}
-      <button type="button" onclick={setToPlayhead}>Set {edge} to playhead</button>
+      <!-- Folded, as it is long; seek-bar thumbnails take its place later (#85). -->
+      <details>
+        <summary>Contact sheet</summary>
+        <img
+          alt="Contact sheet around the {edge}"
+          src="/api/v1/clips/{clipId}/sheet?edge={edge}&v={version}"
+        />
+      </details>
     {/if}
-  {/if}
-  {#if report}
-    <EdgeCandidates {edge} {report} {readOnly} use={(time) => edit(time)} />
-    <img
-      alt="Contact sheet around the {edge}"
-      src="/api/v1/clips/{clipId}/sheet?edge={edge}&v={version}"
-    />
-  {/if}
+  </div>
 </section>
 
 <style>
+  /* Two columns where there is room: the player, and the controls beside it. */
   .panel {
-    margin: 1rem 0;
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(18rem, 2fr);
+    grid-template-areas:
+      'heading heading'
+      'player side'
+      'sheet sheet';
+    gap: var(--space-3) var(--space-5);
+    align-items: start;
   }
 
-  video,
+  .panel > * {
+    margin: 0;
+  }
+
+  h2 {
+    grid-area: heading;
+  }
+
+  .player {
+    grid-area: player;
+  }
+
+  .side {
+    display: grid;
+    gap: var(--space-3);
+    grid-area: side;
+  }
+
+  .side > * {
+    margin: 0;
+  }
+
+  .sheet {
+    grid-area: sheet;
+  }
+
+  @media (max-width: 60rem) {
+    .panel {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas:
+        'heading'
+        'player'
+        'side'
+        'sheet';
+    }
+  }
+
+  /* The candidates table and its heading start at the top of their place. */
+  .candidates > :global(:first-child) {
+    margin-top: 0;
+  }
+
+  video {
+    width: 100%;
+    background: #000;
+  }
+
   img {
     max-width: 100%;
+  }
+
+  .set {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-3);
+    justify-content: space-between;
+    align-items: flex-end;
+  }
+
+  /* The label above its box, so the box and the button share a row. */
+  .set label {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-1);
+  }
+
+  .set button {
+    margin-left: auto;
+  }
+
+  .hint {
+    margin: var(--space-1) 0 0;
+    font-size: var(--text-sm);
+  }
+
+  label {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    align-items: center;
+    font-weight: 600;
   }
 </style>

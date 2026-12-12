@@ -39,20 +39,26 @@
   {/if}
   <Header {clip} />
   {#if clip.state === 'draft'}
-    <p><a href="/clips/{clip.id}/edit">Edit boundaries</a></p>
+    <div class="actions">
+      <a class="button" href="/clips/{clip.id}/edit">Edit boundaries</a>
+    </div>
   {/if}
   <ExportJob job={exporter.exporting} problem={exporter.jobProblem} />
   {#if clip.state === 'exported'}
-    <Exported {clip} builtOnly={data.built_only} library={data.library} {publish} />
+    <section aria-label="Exported clip">
+      <Exported {clip} builtOnly={data.built_only} library={data.library} {publish} />
+    </section>
   {:else if exporter.exporting === null && data.proposal && exporter.form}
-    <ExportForm
-      clipId={clip.id}
-      proposal={data.proposal}
-      bind:form={exporter.form}
-      library={data.library}
-      plex={data.plex}
-      {submit}
-    />
+    <section aria-label="Export form">
+      <ExportForm
+        clipId={clip.id}
+        proposal={data.proposal}
+        bind:form={exporter.form}
+        library={data.library}
+        plex={data.plex}
+        {submit}
+      />
+    </section>
   {/if}
 {:else if exporter.error}
   <p role="alert">{exporter.error}</p>

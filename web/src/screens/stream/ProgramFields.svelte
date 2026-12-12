@@ -30,7 +30,7 @@
   <label for="{prefix}-date">Content date</label>
   <input id="{prefix}-date" type="text" placeholder="2026-11-01" bind:value={form.contentDate} />
 </div>
-<div class="field">
+<div class="field wide">
   <label for="{prefix}-description">Description</label>
   <textarea id="{prefix}-description" rows="3" bind:value={form.description}></textarea>
 </div>

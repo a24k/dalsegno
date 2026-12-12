@@ -58,14 +58,28 @@
   {#if clips.length === 0}
     <p>No known clip yet.</p>
   {:else}
-    <ul>
-      {#each clips as clip (clip.id)}
-        <li>
-          {clip.name}, {clip.duration.toFixed(1)} s
-          <button type="button" onclick={() => remove(clip)}>Delete {clip.name}</button>
-        </li>
-      {/each}
-    </ul>
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Name</th>
+          <th scope="col">Length</th>
+          <th scope="col"><span class="visually-hidden">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {#each clips as clip (clip.id)}
+          <tr>
+            <th scope="row">{clip.name}</th>
+            <td>{clip.duration.toFixed(1)} s</td>
+            <td>
+              <button type="button" class="danger" onclick={() => remove(clip)}>
+                Delete<span class="visually-hidden"> {clip.name}</span>
+              </button>
+            </td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
   {/if}
   <form onsubmit={add}>
     <div class="field">

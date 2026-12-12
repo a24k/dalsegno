@@ -11,7 +11,7 @@ test('the dashboard shows each part, even when empty', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 2, name: 'Streams' })).toBeVisible()
   await expect(page.getByText('No streams yet.')).toBeVisible()
   await expect(page.getByText('No change is waiting.')).toBeVisible()
-  await expect(page.getByText(/Job \d+, sweep:/)).toBeVisible()
+  await expect(page.getByRole('row', { name: /sweep/ })).toBeVisible()
 })
 
 test('the jobs screen lists the sweep the service ran', async ({ page }) => {

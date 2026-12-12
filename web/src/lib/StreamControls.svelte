@@ -20,8 +20,12 @@
 </script>
 
 {#if canStart(stream)}
-  <button type="button" onclick={() => act('start')}>Start {stream.title}</button>
+  <button type="button" class="primary" onclick={() => act('start')}>
+    Start<span class="visually-hidden"> {stream.title}</span>
+  </button>
 {/if}
 {#if canStop(stream)}
-  <button type="button" onclick={() => act('stop')}>Stop {stream.title}</button>
+  <button type="button" class="danger" onclick={() => act('stop')}>
+    Stop<span class="visually-hidden"> {stream.title}</span>
+  </button>
 {/if}

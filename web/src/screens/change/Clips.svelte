@@ -28,8 +28,7 @@
           <th scope="col">Span</th>
           <th scope="col">Length</th>
           <th scope="col">State</th>
-          <th scope="col">Edit</th>
-          <th scope="col">Export</th>
+          <th scope="col"><span class="visually-hidden">Actions</span></th>
         </tr>
       </thead>
       <tbody>
@@ -40,9 +39,15 @@
             <td>{span(clip)}</td>
             <td>{length(clip)}</td>
             <td><span class="state" data-state={clip.state}>{clip.state}</span></td>
-            <td><a href="/clips/{clip.id}/edit">Edit boundaries</a></td>
-            <td>
-              <a href="/clips/{clip.id}/export">{clip.state === 'draft' ? 'Export' : 'View'}</a>
+            <td class="row-actions">
+              <a class="button" href="/clips/{clip.id}/edit">Edit boundaries</a>
+              <a
+                class="button"
+                class:primary={clip.state === 'draft'}
+                href="/clips/{clip.id}/export"
+              >
+                {clip.state === 'draft' ? 'Export' : 'View'}
+              </a>
             </td>
           </tr>
         {/each}
