@@ -56,7 +56,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: docker build --tag dalsegno .
+      # Only main writes the cache, which every branch and tag can read. One written by a pull
+      # request would serve that pull request alone, and take the time to upload.
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: dalsegno
+          cache-from: type=gha
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,mode=max' || '' }}
       - name: Its ffmpeg can refuse redirects, as the thumbnail fetch asks it to
         run: |
           docker run --rm dalsegno ffmpeg -hide_banner -h protocol=https \
