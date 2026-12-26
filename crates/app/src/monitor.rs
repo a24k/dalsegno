@@ -1031,36 +1031,73 @@ mod tests {
     /// Bins of a cycle longer than the three hours that period estimation looks back, so that
     /// after a slip it can see the short cycle alone.
     const LONG_PERIOD: usize = 120_000;
-    /// Bins that playback skips once.
+    /// Bins that playback leaves out.
     const SKIPPED: usize = 442;
+    /// Where in the cycle it leaves them out, and where the pass after that ends.
+    const SKIP: usize = LONG_PERIOD / 2;
+    const SEEN: usize = SKIP + 20_000;
 
-    /// A stream whose playback skipped once, up to where the short cycle is compared. Returns it
-    /// with its cycle and the change that the skip opened.
-    fn skipped_once(seed: u64) -> (Fixture, Vec<f32>, i64) {
+    /// A stream whose playback left out the same seconds in two cycles. Returns it with its cycle
+    /// and the change that this opened.
+    fn skipped_twice(seed: u64) -> (Fixture, Vec<f32>, i64) {
         let mut fixture = Fixture::new();
         let cycle = noise(seed, LONG_PERIOD);
-        let (skip, seen) = (LONG_PERIOD / 2, LONG_PERIOD / 2 + 20_000);
         fixture.store(&[&cycle[..], &cycle].concat());
         fixture.pass();
-        fixture.store(&[&cycle[..skip], &cycle[skip + SKIPPED..seen]].concat());
+        fixture.store(&[&cycle[..SKIP], &cycle[SKIP + SKIPPED..SEEN]].concat());
+        assert_eq!(fixture.pass().opened, None, "it can still be a skip");
+        fixture.store(&[&cycle[SEEN..], &cycle[..SKIP], &cycle[SKIP + SKIPPED..SEEN]].concat());
         let opened = fixture.pass().opened.expect("a change");
-        fixture.store(&[&cycle[seen..], &cycle[..skip + 10_000]].concat());
         (fixture, cycle, opened)
     }
 
     #[test]
+    fn a_skip_of_playback_opens_no_change() {
+        let mut fixture = Fixture::new();
+        let cycle = noise(24, LONG_PERIOD);
+        fixture.store(&[&cycle[..], &cycle].concat());
+        fixture.pass();
+        fixture.store(&[&cycle[..SKIP], &cycle[SKIP + SKIPPED..SEEN]].concat());
+        assert_eq!(fixture.pass().opened, None);
+        fixture.store(&[&cycle[SEEN..], &cycle[..SEEN]].concat());
+        assert_eq!(fixture.pass().opened, None, "where the audio returns");
+        fixture.store(&[&cycle[SEEN..], &cycle[..SEEN]].concat());
+        assert_eq!(fixture.pass().opened, None);
+
+        assert_eq!(fixture.count("SELECT COUNT(*) FROM changes"), 0);
+        assert_eq!(fixture.count("SELECT COUNT(*) FROM notifications"), 0);
+    }
+
+    #[test]
+    fn a_short_removal_is_dated_from_where_it_was_first_left_out() {
+        let (fixture, _, opened) = skipped_twice(26);
+
+        let start: f64 = lock(&fixture.database)
+            .unwrap()
+            .connection()
+            .query_row(
+                "SELECT start_time FROM changes WHERE id = ?1",
+                [opened],
+                |row| row.get(0),
+            )
+            .unwrap();
+
+        let left_out = (2 * LONG_PERIOD + SKIP) as f64 / BIN_RATE;
+        assert!((start - left_out).abs() <= 60.0, "{start} and {left_out}");
+    }
+
+    #[test]
     fn a_failed_check_leaves_a_change_open_until_the_old_version_is_back() {
-        let (mut fixture, cycle, opened) = skipped_once(20);
+        let (mut fixture, cycle, opened) = skipped_twice(20);
 
         let short = fixture.pass();
 
         assert_eq!((short.confirmed, short.dismissed), (None, None));
         assert_eq!(fixture.count("SELECT COUNT(*) FROM versions"), 1);
         assert_eq!(fixture.count("SELECT COUNT(*) FROM notifications"), 1);
-        let rest = LONG_PERIOD / 2 + 10_000;
-        fixture.store(&[&cycle[rest..], &cycle[..rest]].concat());
+        fixture.store(&cycle[SEEN..]);
         assert_eq!(fixture.pass().dismissed, None, "less than a cycle later");
-        fixture.store(&cycle[rest..rest + 10_000]);
+        fixture.store(&[&cycle[..], &cycle[..SEEN]].concat());
 
         let back = fixture.pass();
 
@@ -1073,7 +1110,7 @@ mod tests {
 
     #[test]
     fn a_failed_check_does_not_hold_a_change_past_the_time_to_export_it() {
-        let (fixture, _, opened) = skipped_once(21);
+        let (fixture, _, opened) = skipped_twice(21);
         lock(&fixture.database)
             .unwrap()
             .connection()

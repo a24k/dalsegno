@@ -523,3 +523,77 @@ fn a_replacement_a_few_seconds_longer_signals_with_no_lag_shift() {
         "{signals:?}"
     );
 }
+
+/// Three cycles of a playlist, where the second leaves out `seconds` from `at`. Those stay out
+/// of the third too when `is_removed`.
+fn shortened(at: usize, seconds: usize, is_removed: bool) -> Vec<f32> {
+    let cycle = content(6, 3000.0);
+    let short = [&cycle[..at * 10], &cycle[(at + seconds) * 10..]].concat();
+    let third = if is_removed { &short } else { &cycle };
+    [&cycle[..], &short, third, third].concat()
+}
+
+/// Passes that each see ten minutes more, and look back half an hour.
+fn signals_of_passes(values: &[f32]) -> Vec<Signal> {
+    (3600..=values.len() / 10)
+        .step_by(600)
+        .flat_map(|end| {
+            let data = prepared(&values[..end * 10]);
+            signals_of(&data, (end as f64 - 1860.0).max(P)).1
+        })
+        .collect()
+}
+
+#[test]
+fn a_skip_of_playback_signals_nothing_in_any_pass() {
+    for seconds in [20, 44, 62, 85] {
+        let signals = signals_of_passes(&shortened(1200, seconds, false));
+        assert_eq!(signals, [], "a skip of {seconds} s");
+    }
+}
+
+#[test]
+fn a_short_video_that_stays_away_signals_from_where_it_was() {
+    for seconds in [20, 44, 62, 85] {
+        let signals = signals_of_passes(&shortened(1200, seconds, true));
+        assert!(!signals.is_empty(), "{seconds} s removed");
+        for signal in signals {
+            let Signal::LagShift { start, delta, .. } = signal else {
+                panic!("{signal:?}");
+            };
+            assert!((delta + seconds as f64).abs() < 1.0, "{delta}");
+            assert!((start - 4200.0).abs() <= 60.0, "{start}");
+        }
+    }
+}
+
+#[test]
+fn a_shorter_replacement_signals_at_once() {
+    let cycle = content(6, 3000.0);
+    let new = content(7, 45.0);
+    let values = [&cycle[..], &cycle[..12_000], &new, &cycle[12_900..]].concat();
+    let data = prepared(&values);
+    assert!(
+        shifts(&signals_of(&data, P).1)
+            .iter()
+            .any(|delta| (delta + 45.0).abs() < 1.0)
+    );
+}
+
+#[test]
+fn a_longer_removal_signals_at_once() {
+    let values = shortened(1200, 120, false);
+    let data = prepared(&values[..58_000]);
+    assert!(
+        shifts(&signals_of(&data, P).1)
+            .iter()
+            .any(|delta| (delta + 120.0).abs() < 1.0)
+    );
+}
+
+#[test]
+fn a_skip_after_a_change_of_volume_signals_nothing() {
+    let mut values = shortened(1200, 44, false);
+    values[30_000..].iter_mut().for_each(|value| *value += 0.5);
+    assert_eq!(signals_of_passes(&values), []);
+}

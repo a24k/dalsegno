@@ -123,7 +123,7 @@
       "edge_error_max": null,
       "checked": 0,
       "signalled": null,
-      "false_signals": 12,
+      "false_signals": 0,
       "periods_missed": 0,
       "period_error_max": 0.0
     },
