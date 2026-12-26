@@ -13,7 +13,42 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # Decides which areas a pull request touches. A push to main and the call from CD run every job,
+  # and so does a path that no pattern knows.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.areas.outputs.rust }}
+      web: ${{ steps.areas.outputs.web }}
+      image: ${{ steps.areas.outputs.image }}
+    steps:
+      # The merge commit and its parents, the first of which is the base branch.
+      - if: github.event_name == 'pull_request'
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: areas
+        run: |
+          rust=false web=false image=false
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+          else
+            files=everything
+          fi
+          while IFS= read -r file; do
+            case "$file" in
+              crates/* | Cargo.toml | Cargo.lock | rustfmt.toml) rust=true ;;
+              web/*) web=true ;;
+              Dockerfile | .dockerignore | compose.example.yaml) image=true ;;
+              docs/* | *.md | LICENSE | renovate.json | .gitignore) ;;
+              *) rust=true web=true image=true ;;
+            esac
+          done <<< "$files"
+          printf '%s\n' "rust=$rust" "web=$web" "image=$image" | tee -a "$GITHUB_OUTPUT"
+
   image:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.web == 'true' || needs.changes.outputs.image == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -42,6 +77,8 @@ jobs:
           test "$(docker inspect --format '{{.State.ExitCode}}' dalsegno)" = 0
 
   web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -60,6 +97,8 @@ jobs:
       - run: npm run build
 
   e2e:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -92,6 +131,8 @@ jobs:
           retention-days: 7
 
   check:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -101,9 +142,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
 
+  # Runs every test, once, under instrumentation.
   coverage:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -114,10 +157,16 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-llvm-cov
-      - name: Coverage summary
+      - name: Tests, with a coverage summary
         run: cargo llvm-cov --workspace --ignore-filename-regex 'crates/(cli|e2e-seed)/' --summary-only
+      - name: The logic crates keep at least 80% line coverage (NFR-8)
+        run: |
+          cargo llvm-cov report --summary-only --fail-under-lines 80 \
+            --ignore-filename-regex 'crates/(cli|e2e-seed|server|test-support)/'
 
   audit:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
