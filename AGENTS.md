@@ -20,8 +20,8 @@ from the issues of the current milestone.
   commit (`feat`, `fix`, `docs`, `chore`, `ci`) or `release`, and the topic is a few words in
   kebab-case. Use this name even when a session starts on an assigned branch such as `claude/…`.
   Renovate names its own.
-- **Releases follow D-32.** The tag matches the version in `Cargo.toml`, and a milestone's run
-  happens on a `-rc.N` first.
+- **Releases follow D-32.** Merging a change of the version in `Cargo.toml` tags and publishes it,
+  except `-rc.0`, so raise it only to release. A milestone's run happens on a `-rc.N` first.
 
 ## Web UI
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Keeps the pull request for the next patch release, and releases it once it is merged (D-32).
+# Releases the version in Cargo.toml once a merge raises it, and keeps the pull request for the
+# next patch release (D-32).
 # Runs on every push to main, from a checkout with the whole history and its tags.
 set -euo pipefail
 
@@ -9,7 +10,7 @@ withdraw() {
   if [[ -n "$(gh pr list --head "$branch" --state open --json number --jq '.[].number')" ]]; then
     gh pr close "$branch" --delete-branch --comment "$1"
   fi
-  echo "No patch release: $1"
+  echo "No pull request for a patch release: $1"
 }
 
 latest=$(git tag --merged HEAD --sort=version:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | tail -n 1)
@@ -20,22 +21,47 @@ current=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Carg
 new_schema=false
 git diff --quiet "$latest" HEAD -- crates/store/migrations || new_schema=true
 
-if [[ "$current" == "$next" ]]; then
-  if "$new_schema"; then
+if [[ "$current" != "$released" ]]; then
+  withdraw "\`main\` is at $current, on the way to another release."
+fi
+
+if [[ "$current" == *-rc.0 ]]; then
+  echo "$current only puts main on the way to ${current%-rc.0}, so it is not released."
+  exit
+fi
+
+if ! git rev-parse --quiet --verify "refs/tags/v$current" > /dev/null; then
+  if [[ ! "$current" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]; then
+    echo "::error::$current is neither X.Y.Z nor X.Y.Z-rc.N, so it is not released."
+    exit 1
+  fi
+  # `~` sorts a release candidate before its release.
+  newest=$( (git tag --merged HEAD --list 'v[0-9]*'; echo "v$current") \
+    | sed 's/-rc/~rc/' | sort --version-sort | tail -n 1 | sed 's/~rc/-rc/')
+  if [[ "$newest" != "v$current" ]]; then
+    echo "::error::$current is older than $newest, which main already contains."
+    exit 1
+  fi
+  if "$new_schema" && [[ "${current%%-*}" == "${released%.*}".* ]]; then
     echo "::error::The database schema changed since $latest, so this is at least a minor version."
     exit 1
   fi
   # The merge that raised the version, even when another one has landed on top of it since.
-  commit=$(git log -1 --first-parent --format=%H -G"^version = \"$next\"" -- Cargo.toml)
-  gh release create "v$next" --target "$commit" --title "v$next" \
-    --generate-notes --notes-start-tag "$latest"
+  commit=$(git log -1 --first-parent --format=%H -G"^version = \"$current\"" -- Cargo.toml)
+  if [[ "$current" == *-rc.* ]]; then
+    gh api "repos/$GITHUB_REPOSITORY/git/refs" --silent \
+      -f ref="refs/tags/v$current" -f sha="$commit"
+  else
+    gh release create "v$current" --target "$commit" --title "v$current" \
+      --generate-notes --notes-start-tag "$latest"
+  fi
   # A tag made with the workflow's own token starts no workflow, so CD is started on it.
-  gh workflow run cd.yml --ref "v$next"
+  gh workflow run cd.yml --ref "v$current"
   exit
 fi
 
 if [[ "$current" != "$released" ]]; then
-  withdraw "\`main\` is at $current, on the way to a release that is tagged by hand."
+  echo "$current is released already."
   exit
 fi
 
