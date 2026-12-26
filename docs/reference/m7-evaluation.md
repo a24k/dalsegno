@@ -39,48 +39,67 @@ Measured on 2026-12-27. The figures are in [m7-baseline.json](m7-baseline.json).
 | unchanged noisy | – | 0 | –, – | –, – | –, – | 12 of 12 | – | 0 | 0 |
 | slip | – | 0 | –, – | –, – | –, – | 12 of 12 | – | 0 | 0 |
 | slip back | – | 0 | –, – | –, – | –, – | 12 of 12 | – | 0 | 0 |
-| slip in flat | – | 12 | 0, – | 0, – | –, – | 12 of 12 | – | 0 | 0 |
+| slip in flat | – | 0 | –, – | –, – | –, – | 12 of 12 | – | 0 | 0 |
 | long slip | – | 0 | –, – | –, – | –, – | 0 of 12 | – | 12 | 0 |
 | insertion | 12 of 12 | 0 | 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
 | insertion louder | 12 of 12 | 0 | 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
 | insertion noisy | 12 of 12 | 0 | 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
 | insertion of three | 12 of 12 | 0 | 0.998, 0.998 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
 | repeated insertion | 36 of 36 | 0 | 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
-| copied video | 12 of 12 | 0 | 0.995, 0.995 | –, – | 1, 1.2 | 12 of 12 | 12 of 12 | 0 | 0 |
+| copied video | 12 of 12 | 0 | 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
 | replacement | 12 of 12 | 0 | 0.995, 0.995 | 0.998, 0.998 | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
-| equal length 60 | 8 of 12 | 0 | 0.64, 0.666 | 0.571, 0.499 | 16.9, 40.2 | 10 of 12 | 2 of 12 | 0 | 0 |
-| equal length 90 | 11 of 12 | 0 | 0.755, 0.912 | 0.755, 0.912 | 14.8, 34.5 | 12 of 12 | 6 of 12 | 0 | 0 |
+| equal length 60 | 12 of 12 | 0 | 0.992, 0.987 | 0.992, 0.987 | 0.6, 2 | 12 of 12 | 2 of 12 | 0 | 0 |
+| equal length 90 | 12 of 12 | 0 | 0.992, 0.992 | 0.992, 0.992 | 0.7, 2 | 12 of 12 | 6 of 12 | 0 | 0 |
 | equal length video | 12 of 12 | 0 | 0.989, 1 | 0.989, 1 | 1, 1 | 12 of 12 | 10 of 12 | 0 | 0 |
 | near length video | 12 of 12 | 0 | 0.989, 1 | 0.989, 1 | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
 | shrinkage | – | 0 | –, – | 0.998, 0.998 | –, – | 12 of 12 | 12 of 12 | 0 | 0 |
 
 What stands out:
 
-- A long slip still raises a signal, and a slip of up to 5 s no longer does. In a flat, noisy video the
-  comparison also calls the audio around a slip new, as in #91. Elsewhere it does not.
-- Replacements of 60 s and 90 s are still missed at times, and the shorter the more. Tracking misses more
-  of them than comparison does.
+- A long slip still raises a signal, and a slip of up to 5 s does not.
+- Comparison finds every replacement. Tracking still raises no signal for most of those of 60 s and for half of
+  those of 90 s, and without a signal nothing is compared.
 - Noise no longer makes deletions appear in cycles that lost nothing. They came from the ends of the
   cycle, which were moved inwards as if they were edges.
-- Everything else is found, with edges within about 1 s, which is the silence after a video, where either
+- Edges are within about 2 s, mostly 1 s, which is the silence after a video, where either
   side is right.
 
 ## What each change brought
 
-Found of 12, before and after:
+Found of 12:
 
 | Change | Copied video | Equal length 60 s | 90 s | Whole video |
 | --- | --- | --- | --- | --- |
 | Baseline, at 0.6.2 | 4 | 4 | 6 | 3 |
 | Comparison stays inside the old cycle | 12 | 8 | 11 | 12 |
+| Segment alignment | 12 | 12 | 12 | 12 |
 
-The first change made one score worse: at 60 s the self-checks pass in 10 trials instead of 12. Two
-replacements that went unseen before, and so left nothing to check, are now found without their deletion.
+Segment alignment also brings the edges of 60 s and 90 s replacements from a mean of 15 to 17 s off to under
+1 s, and finds nothing new around a slip in flat audio. No score is worse.
+
+Staying inside the old cycle made one score worse: at 60 s the self-checks passed in 10 trials instead of 12. Two
+replacements that went unseen before, and so left nothing to check, were found without their deletion.
+Alignment places both.
+
+## Evidence
+
+How alike two 5-second blocks are is weighed by a logistic fit on the reference stream: 6,720 blocks of unchanged
+audio one cycle apart, and 26,880 blocks at random distances. The log odds are
+`16.9 − 37.5 r − 6.2 ln d`. Here `d` is the mean absolute difference, and `r` is `d` relative to what
+unrelated audio of the same spread and level would show.
+
+| Percentile of the log odds | 0.1 | 1 | 5 | 50 | 95 | 99 | 99.9 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Same audio | −0.8 | 2.5 | 6.1 | 27.3 | 40.1 | 41.0 | 41.3 |
+| Other audio | −43.6 | −41.1 | −38.6 | −21.7 | −6.8 | −2.9 | 1.9 |
+
+Flat audio is the hardest to know again, and is no exception: over 20 seconds, 99% of it correlates with its last
+play at 0.53 or more once the bins are lined up.
 
 ## Replay of real audio
 
 On 2026-12-27 the hourly passes were replayed over 14 days of the reference stream's stored envelope, from
-an empty database. One change in it is known to be real: its 598 s of new audio match nothing in the 13
+an empty database. One change in it is known to be real: most of its new audio matches nothing in the 13
 hours before at any steady distance. The other confirmed changes hold audio that matches one cycle earlier.
 
 | Version | Signals | Confirmed | Of those real |
@@ -91,6 +110,10 @@ hours before at any steady distance. The other confirmed changes hold audio that
 | The ends of a cycle are judged, and a drifted period is corrected | 6 | 2 | 1 |
 | Audio that played one period earlier and slips of up to 5 s signal nothing | 2 | 2 | 1 |
 | The old cycle is read at the period tracking follows | 2 | 1 | 1 |
+| Segment alignment | 2 | 1 | 1 |
+
+Segment alignment also explains the real change in full: 786.0 s of new audio and nothing deleted, where the period
+grew by 786.5 s. Before, it was 598 s of new audio, a revival cut into pieces, and a deletion that never happened.
 
 The false signal that is left is a skip of 46.6 s, which is dismissed two cycles later. The replay is not in the
 repository, as its data is not (D-19).

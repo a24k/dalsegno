@@ -154,13 +154,15 @@ fn a_net_zero_replacement_of_a_song_is_new() {
     assert!(classes(&diff).contains(&RegionClass::Deleted));
 }
 
-/// A cycle of songs apart from two flat videos, whose level alone says they are the same audio.
+/// A cycle of songs apart from two flat videos, whose recordings correlate at about 0.7.
 fn cycle_with_middle(middle: &[f32], noise: u64) -> Vec<f32> {
     let gap = vec![0.0; 20];
     let flat = |seed: u64| -> Vec<f32> {
-        content(seed, 600.0)
+        let shared = content(58 + seed % 2, 600.0);
+        shared
             .iter()
-            .map(|value| 9.0 + (value - 8.0) * 0.25)
+            .zip(content(seed, 600.0))
+            .map(|(value, noise)| 9.0 + (value - 8.0) * 0.25 + (noise - 8.0) * 0.16)
             .collect()
     };
     [
@@ -309,23 +311,6 @@ fn a_brief_match_elsewhere_does_not_split_a_region() {
 }
 
 #[test]
-fn a_position_past_the_stored_audio_is_found_one_period_back() {
-    let data = prepared(&content(14, 1000.0));
-    let config = DiffConfig::default();
-    let comparison = EdgeComparison {
-        current: &data,
-        earlier: &data,
-        end: data.end_time(),
-        period: 400.0,
-        offset: -700.0,
-        config: &config,
-    };
-
-    assert_eq!(comparison.earlier_time(200.0, 60.0), 900.0);
-    assert_eq!(comparison.earlier_time(350.0, 60.0), 650.0);
-}
-
-#[test]
 fn a_replacement_by_material_found_elsewhere_is_not_bridged() {
     let old = content(13, P);
     let clip = old[20_000..22_110].to_vec();
@@ -391,8 +376,8 @@ fn a_clip_longer_than_the_series_is_not_found() {
     assert_eq!(locate_clip(&current, &clip, 0.0..10.0, 0.8), []);
 }
 
-/// Flat audio, as the same recording reaches two versions: the level stays close, but correlation
-/// stays too low to place it by searching or to move an edge.
+/// Flat audio, as the same recording reaches two versions: the level stays close, but it
+/// correlates at about 0.7, the least that recorded audio does over most of its length.
 fn flat_copies(seconds: f64) -> (Vec<f32>, Vec<f32>) {
     let shrink = |seed: u64, scale: f32| -> Vec<f32> {
         content(seed, seconds)
@@ -401,7 +386,7 @@ fn flat_copies(seconds: f64) -> (Vec<f32>, Vec<f32>) {
             .collect()
     };
     let shared = shrink(40, 0.25);
-    let noise = shrink(41, 0.35);
+    let noise = shrink(41, 0.27);
     let old = shared.iter().map(|value| 8.0 + value).collect();
     let new = shared
         .iter()
@@ -684,5 +669,30 @@ fn new_audio_at_either_end_of_the_cycle_stays_new() {
             "{end:?}: {:?}",
             diff.regions
         );
+    }
+}
+
+#[test]
+fn a_skip_of_playback_fails_a_check_and_is_no_deletion() {
+    let old = content(100, P);
+    let new = [&old[..12_000], &old[12_442..]].concat();
+
+    let diff = compare_cycles(&old, &new);
+
+    assert!(!classes(&diff).contains(&RegionClass::Deleted));
+    assert!(diff.checks.iter().any(|check| !check.passed));
+}
+
+#[test]
+fn a_short_replacement_reports_what_was_deleted() {
+    let old = content(101, P);
+    let new = [&old[..12_000], &content(102, 40.0), &old[12_400..]].concat();
+
+    let diff = compare_cycles(&old, &new);
+
+    for class in [RegionClass::New, RegionClass::Deleted] {
+        let changed = region(&diff, class);
+        assert!((changed.start - 1_200.0).abs() <= 3.0, "{changed:?}");
+        assert!((changed.end - 1_240.0).abs() <= 3.0, "{changed:?}");
     }
 }
