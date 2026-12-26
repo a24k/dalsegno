@@ -338,11 +338,15 @@ run happens on that, so the release is what was run. A new database schema raise
 minor version, as migrations only go forward and an older build refuses a newer database, so going
 back over one needs the database as it was. Back it up before such an update.
 
-Only a patch release is prepared by a workflow. Once a merged Renovate update changes what the image
-ships, it keeps a pull request open that raises the patch version and lists everything on `main`
-since the last release. Merging that pull request is the choice to release: the workflow then tags
-the merge and starts CD. It offers none while `main` carries the version of a release under way or
-a new schema.
+Merging a pull request that raises the version in `Cargo.toml` is the choice to release it, a
+release candidate included: a workflow tags that merge and starts CD, and creates the GitHub release
+unless it is a candidate. A merge that leaves the version alone releases nothing. `X.Y.0-rc.0` is
+never released: it puts `main` on the way to `X.Y.0` before there is something to run.
+
+Only the pull request for a patch release is prepared by the workflow. Once a merged Renovate update
+changes what the image ships, it keeps one open that raises the patch version and lists everything
+on `main` since the last release. It offers none while `main` carries the version of a release under
+way or a new schema.
 
 ### D-33 Live updates come from reading the database
 

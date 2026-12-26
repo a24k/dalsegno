@@ -1,4 +1,4 @@
-name: Patch release
+name: Release
 
 on:
   push:
@@ -8,10 +8,10 @@ permissions:
   contents: read
 
 # One at a time, so that two merges in a row do not race for the branch or the tag.
-concurrency: patch-release
+concurrency: release
 
 jobs:
-  patch-release:
+  release:
     runs-on: ubuntu-latest
     permissions:
       actions: write
@@ -21,6 +21,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - run: .github/scripts/patch-release.sh
+      - run: .github/scripts/release.sh
         env:
           GH_TOKEN: ${{ github.token }}

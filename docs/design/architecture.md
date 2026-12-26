@@ -167,8 +167,8 @@ The work area is on local disk, and finished output is transferred to the NAS li
   notification suggests that update.
 - **Image:** a tag `v1.2.3` runs CD, which runs all of CI and then publishes
   `ghcr.io/a24k/dalsegno` as `1.2.3`, `1.2` and `latest`. The tag must match `Cargo.toml`. A tag
-  `v1.2.3-rc.1` publishes only `1.2.3-rc.1`. A merge publishes nothing, except that of a
-  patch release's pull request, which makes its tag (D-32).
+  `v1.2.3-rc.1` publishes only `1.2.3-rc.1`. The merge of a pull request that raises the version
+  makes the tag, and any other merge publishes nothing (D-32).
 - **Volumes:** `/data` local disk, `/config` settings and cookie, `/library` NAS.
 - **User:** root by default, so `/data` can be created and an export can set its owner
   with `--owner`. On an NFS library with root squashing, run as the library owner's uid:gid,
