@@ -10,8 +10,8 @@ use crate::fetch::{SharedDatabase, lock};
 use crate::lifecycle::{PrefetchTarget, ensure_program};
 use crate::notify::CHANGE;
 use dalsegno_core::analysis::{
-    Diff, DiffConfig, LagRun, PeriodConfig, PeriodEstimate, Prepared, Region, RegionClass, RunKind,
-    Series, Signal, TrackConfig, VersionCycle, compare, detect_signals, estimate_period,
+    Diff, DiffConfig, LagRun, Match, PeriodConfig, PeriodEstimate, Prepared, Region, RegionClass,
+    RunKind, Series, Signal, TrackConfig, VersionCycle, compare, detect_signals, estimate_period,
     lag_bounds, summarise, track,
 };
 use dalsegno_core::features::BIN_RATE;
@@ -33,6 +33,9 @@ const OVERLAP_SECONDS: f64 = 3600.0;
 const CYCLE_MARGIN_SECONDS: f64 = 600.0;
 /// Net changes this close are one change.
 const DELTA_TOLERANCE: f64 = 5.0;
+/// The end of the data that shows the lag now. A cycle counts as seen this long after it ended, so
+/// a skip that opened the change lies further back than one cycle.
+const SETTLED_SECONDS: f64 = 600.0;
 /// Video is fetched this far either side of a change.
 const PREFETCH_MARGIN_SECONDS: f64 = 300.0;
 pub(crate) const DVR_MS: i64 = 120 * 3600 * 1000;
@@ -339,7 +342,7 @@ impl Pass<'_> {
             return Ok(None);
         };
         if is_no_change(&closing, old.period) {
-            return self.dismiss(change, &closing).map(Some);
+            return self.dismiss(change, &closing, period).map(Some);
         }
         if !is_checked(&closing.diff) && self.can_wait(&change, closing.period) {
             return self.wait_a_cycle(&change, &closing).map(|()| None);
@@ -376,8 +379,47 @@ impl Pass<'_> {
         Ok(())
     }
 
-    /// Closes a change whose closing cycle is the old version, keeping the version and period.
-    fn dismiss(&self, change: OpenChange, closing: &Closing) -> Result<Closed, AcquireError> {
+    /// Returns the lag that the end of the data plays at, when it is not `period` but as close as
+    /// measurement allows.
+    ///
+    /// A period measured across a skip is off by its length. Kept, it would signal the true lag as
+    /// a change in every cycle to come.
+    fn drifted_period(&self, period: f64) -> Option<f64> {
+        let config = TrackConfig::default();
+        let end = self.data.end_time() - config.window;
+        let points = track(
+            self.data,
+            period,
+            end - SETTLED_SECONDS..end,
+            &config,
+            false,
+        );
+        let tolerance = DiffConfig::default().check_tolerance;
+        let near: Vec<f64> = points
+            .iter()
+            .filter_map(|point| match point.found {
+                Match::Lag { lag, .. } if (lag - period).abs() <= tolerance => Some(lag),
+                _ => None,
+            })
+            .collect();
+        let lag = *near.get(near.len() / 2)?;
+        let agreeing = near
+            .iter()
+            .filter(|other| (*other - lag).abs() <= config.lag_tolerance)
+            .count();
+        let is_settled = 2 * agreeing > points.len();
+        (is_settled && (lag - period).abs() > config.lag_tolerance).then_some(lag)
+    }
+
+    /// Closes a change whose closing cycle is the old version, keeping the version. `period` is
+    /// what tracking follows, and moves only when it had drifted.
+    fn dismiss(
+        &self,
+        change: OpenChange,
+        closing: &Closing,
+        period: f64,
+    ) -> Result<Closed, AcquireError> {
+        let drifted = self.drifted_period(period);
         let dismissal = Dismissal {
             change_id: change.id,
             checks: to_json(&closing.diff.checks)?,
@@ -387,6 +429,9 @@ impl Pass<'_> {
         let now = self.now;
         lock(self.database)?.atomically(|database| {
             database.dismiss_change(&dismissal)?;
+            if let Some(period) = drifted {
+                database.set_stream_period(self.row.id, period)?;
+            }
             let subject = format!("change:{}:dismissed", change.id);
             database.enqueue_notification(CHANGE, &subject, &body, now)?;
             Ok::<_, AcquireError>(())
@@ -1005,6 +1050,33 @@ mod tests {
             .unwrap();
 
         assert_eq!(fixture.pass().confirmed, Some(opened));
+    }
+
+    #[test]
+    fn a_dismissal_corrects_a_period_that_was_measured_across_a_skip() {
+        let mut fixture = Fixture::new();
+        let cycle = noise(22, PERIOD);
+        fixture.store(&[&cycle[..], &cycle, &cycle].concat());
+        fixture.pass();
+        let set = |fixture: &Fixture, seconds: f64| {
+            let database = lock(&fixture.database).unwrap();
+            database.set_stream_period(fixture.row.id, seconds).unwrap();
+        };
+        set(&fixture, 2_998.0);
+        fixture.store(&cycle);
+        fixture
+            .pass()
+            .opened
+            .expect("a signal from the wrong period");
+        fixture.store(&[&cycle[..], &cycle].concat());
+        assert!(fixture.pass().dismissed.is_some());
+
+        fixture.store(&cycle);
+        let after = fixture.pass();
+
+        assert_eq!(after.opened, None);
+        assert!((after.period.unwrap() - 3_000.0).abs() < 0.2, "{after:?}");
+        assert_eq!(fixture.count("SELECT COUNT(*) FROM versions"), 1);
     }
 
     #[test]

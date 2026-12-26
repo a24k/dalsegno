@@ -74,9 +74,25 @@ Found of 12, before and after:
 The first change made one score worse: at 60 s the self-checks pass in 10 trials instead of 12. Two
 replacements that went unseen before, and so left nothing to check, are now found without their deletion.
 
+## Replay of real audio
+
+On 2026-12-27 the hourly passes were replayed over 14 days of the reference stream's stored envelope, from
+an empty database. One change in it is known to be real: its 598 s of new audio match nothing in the 13
+hours before at any steady distance. The other confirmed changes hold audio that matches one cycle earlier.
+
+| Version | Signals | Confirmed | Of those real |
+| --- | --- | --- | --- |
+| 0.6.2 | 7 | 6 | 1 |
+| Comparison stays inside the old cycle | 7 | 6 | 1 |
+| A failed check waits a cycle | 6 | 5 | 1 |
+| The ends of a cycle are judged, and a drifted period is corrected | 6 | 2 | 1 |
+
+The false change that is left has a skip of 46.6 s inside the old cycle. The replay is not in the
+repository, as its data is not (D-19).
+
 ## Not covered
 
-- Real audio. Synthetic audio has passed where real audio failed before
+- Real audio, apart from the replay above. Synthetic audio has passed where real audio failed before
   ([M3 verification](m3-verification.md#replacements)), so a replacement also has to hold the known answers in
   `crates/core/tests/known_answers.rs`, which need the fixtures.
 - What the service decides from a comparison: confirming, dismissing or waiting (#63, #64).

@@ -500,6 +500,43 @@ impl Bridge<'_> {
     }
 }
 
+/// Gives what lies before the first lasting span, and after the last one, to that span when the
+/// audio there is the same.
+///
+/// A cycle is a loop cut somewhere, so its ends have a lasting span on one side only. Repeated
+/// material there would otherwise stay new, with nothing to judge it by.
+fn bridge_ends(spans: Vec<Span>, bridge: &Bridge<'_>) -> Vec<Span> {
+    let lasting = |span: &Span| match span.window {
+        Window::Found(found) if span.last - span.first + 1 >= bridge.config.min_windows => {
+            Some(found)
+        }
+        _ => None,
+    };
+    let holds = |gap: &[Span], shift: Option<Found>| {
+        gap.first().zip(gap.last()).is_some_and(|(first, last)| {
+            let whole = Span {
+                last: last.last,
+                ..*first
+            };
+            shift.is_some_and(|shift| bridge.holds(&whole, shift))
+        })
+    };
+    let mut bridged = spans;
+    if let Some(at) = bridged.iter().position(|span| lasting(span).is_some())
+        && holds(&bridged[..at], lasting(&bridged[at]))
+    {
+        bridged[at].first = bridged[0].first;
+        bridged.drain(..at);
+    }
+    if let Some(at) = bridged.iter().rposition(|span| lasting(span).is_some())
+        && holds(&bridged[at + 1..], lasting(&bridged[at]))
+    {
+        bridged[at].last = bridged[bridged.len() - 1].last;
+        bridged.truncate(at + 1);
+    }
+    bridged
+}
+
 /// Merges everything between two lasting spans of one shift when the audio there is the same.
 ///
 /// Repeated material can match elsewhere for longer than `min_windows`, so the whole gap is
@@ -544,7 +581,7 @@ fn bridge_gaps(spans: Vec<Span>, bridge: &Bridge<'_>) -> Vec<Span> {
 fn consolidate(spans: Vec<Span>, bridge: &Bridge<'_>) -> Vec<Span> {
     let (versions, config) = (bridge.versions, bridge.config);
     let width = |span: &Span| span.last - span.first + 1;
-    let spans = bridge_gaps(spans, bridge);
+    let spans = bridge_ends(bridge_gaps(spans, bridge), bridge);
     let lasting: Vec<Option<Found>> = spans
         .iter()
         .map(|span| match span.window {
