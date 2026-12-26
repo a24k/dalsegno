@@ -101,7 +101,20 @@ pub(super) struct Alignment<'a> {
 impl Alignment<'_> {
     /// Cuts the cycle into stretches that cover it, from the windows a search matched.
     pub(super) fn segments(&self, votes: &[Found]) -> Vec<Segment> {
-        let mut candidates = self.candidates(votes);
+        self.cut(self.candidates(votes))
+    }
+
+    /// Cuts the cycle at one known shift of the first version.
+    pub(super) fn segments_at(&self, shift: f64, gains: &[f64]) -> Vec<Segment> {
+        let at = |gain: &f64| Candidate {
+            version: 0,
+            shift,
+            gain: *gain,
+        };
+        self.cut(gains.iter().map(at).collect())
+    }
+
+    fn cut(&self, mut candidates: Vec<Candidate>) -> Vec<Segment> {
         let mut evidence: Vec<Vec<f64>> = candidates
             .par_iter()
             .map(|candidate| self.evidence(candidate))

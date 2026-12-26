@@ -48,17 +48,16 @@ Measured on 2026-12-27. The figures are in [m7-baseline.json](m7-baseline.json).
 | repeated insertion | 36 of 36 | 0 | 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
 | copied video | 12 of 12 | 0 | 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
 | replacement | 12 of 12 | 0 | 0.995, 0.995 | 0.998, 0.998 | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
-| equal length 60 | 12 of 12 | 0 | 0.992, 0.987 | 0.992, 0.987 | 0.6, 2 | 12 of 12 | 2 of 12 | 0 | 0 |
-| equal length 90 | 12 of 12 | 0 | 0.992, 0.992 | 0.992, 0.992 | 0.7, 2 | 12 of 12 | 6 of 12 | 0 | 0 |
-| equal length video | 12 of 12 | 0 | 0.989, 1 | 0.989, 1 | 1, 1 | 12 of 12 | 10 of 12 | 0 | 0 |
+| equal length 60 | 12 of 12 | 0 | 0.992, 0.987 | 0.992, 0.987 | 0.6, 2 | 12 of 12 | 12 of 12 | 0 | 0 |
+| equal length 90 | 12 of 12 | 0 | 0.992, 0.992 | 0.992, 0.992 | 0.7, 2 | 12 of 12 | 12 of 12 | 0 | 0 |
+| equal length video | 12 of 12 | 0 | 0.989, 1 | 0.989, 1 | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
 | near length video | 12 of 12 | 0 | 0.989, 1 | 0.989, 1 | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
 | shrinkage | – | 0 | –, – | 0.998, 0.998 | –, – | 12 of 12 | 12 of 12 | 0 | 0 |
 
 What stands out:
 
 - A long slip still raises a signal, and a slip of up to 5 s does not.
-- Comparison finds every replacement. Tracking still raises no signal for most of those of 60 s and for half of
-  those of 90 s, and without a signal nothing is compared.
+- Comparison finds every replacement, and tracking raises a signal for each.
 - Noise no longer makes deletions appear in cycles that lost nothing. They came from the ends of the
   cycle, which were moved inwards as if they were edges.
 - Edges are within about 2 s, mostly 1 s, which is the silence after a video, where either
@@ -76,6 +75,9 @@ Found of 12:
 
 Segment alignment also brings the edges of 60 s and 90 s replacements from a mean of 15 to 17 s off to under
 1 s, and finds nothing new around a slip in flat audio. No score is worse.
+
+Tracking raised a signal for 2 of 12 replacements of 60 s, 6 of 12 of 90 s and 10 of 12 of a whole video. Since it
+compares each second between two runs at one lag, it signals all of them, and nothing new elsewhere.
 
 Staying inside the old cycle made one score worse: at 60 s the self-checks passed in 10 trials instead of 12. Two
 replacements that went unseen before, and so left nothing to check, were found without their deletion.
@@ -111,12 +113,28 @@ hours before at any steady distance. The other confirmed changes hold audio that
 | Audio that played one period earlier and slips of up to 5 s signal nothing | 2 | 2 | 1 |
 | The old cycle is read at the period tracking follows | 2 | 1 | 1 |
 | Segment alignment | 2 | 1 | 1 |
+| Each second between two runs at one lag is compared | 2 | 1 | 1 |
 
 Segment alignment also explains the real change in full: 786.0 s of new audio and nothing deleted, where the period
 grew by 786.5 s. Before, it was 598 s of new audio, a revival cut into pieces, and a deletion that never happened.
 
 The false signal that is left is a skip of 46.6 s, which is dismissed two cycles later. The replay is not in the
 repository, as its data is not (D-19).
+
+## Replacements in real audio
+
+As in [M3 verification](m3-verification.md#replacements), real audio is overwritten with other real audio of the same
+length, at 45 to 48 places in one cycle. The known-answer tests hold every row to 95%.
+
+| Length | Found by comparison, M3 | Now | Signalled by tracking, M3 | Now |
+| --- | --- | --- | --- | --- |
+| 45 s | 31 of 48 | 48 of 48 | – | 48 of 48 |
+| 60 s | 39 of 48 | 48 of 48 | 24 of 48 | 48 of 48 |
+| 90 s | 45 of 48 | 48 of 48 | – | – |
+| 120 s | 46 of 48 | 48 of 48 | 45 of 48 | 48 of 48 |
+| 211 s | 46 of 47 | 47 of 47 | 47 of 47 | 47 of 47 |
+
+No trial gave a false region or a false signal.
 
 ## Not covered
 

@@ -266,7 +266,7 @@
       "edge_error_mean": 0.6,
       "edge_error_max": 2.0,
       "checked": 12,
-      "signalled": 2,
+      "signalled": 12,
       "false_signals": 0,
       "periods_missed": 0,
       "period_error_max": 0.0
@@ -284,7 +284,7 @@
       "edge_error_mean": 0.7,
       "edge_error_max": 2.0,
       "checked": 12,
-      "signalled": 6,
+      "signalled": 12,
       "false_signals": 0,
       "periods_missed": 0,
       "period_error_max": 0.0
@@ -302,7 +302,7 @@
       "edge_error_mean": 1.0,
       "edge_error_max": 1.0,
       "checked": 12,
-      "signalled": 10,
+      "signalled": 12,
       "false_signals": 0,
       "periods_missed": 0,
       "period_error_max": 0.0
