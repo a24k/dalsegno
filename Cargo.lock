@@ -455,6 +455,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "dalsegno-evaluation"
+version = "0.6.2"
+dependencies = [
+ "anyhow",
+ "clap",
+ "dalsegno-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "dalsegno-io"
 version = "0.6.2"
 dependencies = [
