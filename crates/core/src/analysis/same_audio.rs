@@ -18,9 +18,10 @@ const PIECE_SECONDS: f64 = 120.0;
 /// percentile of 60-second windows.
 const MAX_PIECE_DIFFERENCE: f64 = 0.7;
 
-/// Bins of two versions sit up to a bin apart, which inflates the difference wherever the level
-/// moves fast, so the nearest offsets are tried too.
-const NUDGES: [f64; 5] = [0.0, -0.1, 0.1, -0.2, 0.2];
+/// Seconds that two versions can sit apart from where their shift puts them, nearest first. Bins
+/// differ by up to one, and a position read one period back carries the error of the period, which
+/// measures a few tenths off. Both inflate the difference wherever the level moves fast.
+const NUDGES: [f64; 11] = [0.0, -0.1, 0.1, -0.2, 0.2, -0.3, 0.3, -0.4, 0.4, -0.5, 0.5];
 
 /// Returns the correlation and mean absolute difference of `seconds` of audio.
 ///
@@ -123,6 +124,22 @@ mod tests {
     fn a_small_time_offset_is_forgiven() {
         let values = content(4, 300.0);
         let later = prepared(&values[2..]);
+        let earlier = prepared(&values);
+
+        assert_eq!(
+            is_same_audio(&later, 50.0, &earlier, 50.0, 60.0),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn fast_audio_is_the_same_when_the_period_measures_a_few_tenths_off() {
+        // Raw noise, where one bin beside the right place is as far off as any other.
+        let values: Vec<f32> = content(9, 300.0)
+            .windows(2)
+            .map(|pair| 8.0 + pair[1] - 0.8 * pair[0] - 1.6)
+            .collect();
+        let later = prepared(&values[4..]);
         let earlier = prepared(&values);
 
         assert_eq!(

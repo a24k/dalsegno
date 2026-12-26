@@ -431,6 +431,24 @@ fn flat_audio_after_an_addition_stays_existing_with_no_silence_to_mark_it() {
 }
 
 #[test]
+fn flat_audio_at_the_end_of_the_cycle_loses_nothing() {
+    let (flat_old, flat_new) = flat_copies(200.0);
+    // Its first part is clear, so the edge walk has something to start from.
+    let clear = flat_old.len() - 300;
+    let end_of_new = [&flat_old[..clear], &flat_new[clear..]].concat();
+    let before = content(98, P - 200.0);
+
+    let diff = compare_cycles(
+        &[&before[..], &flat_old].concat(),
+        &[&before[..], &end_of_new].concat(),
+    );
+
+    assert_eq!(classes(&diff), [RegionClass::Existing]);
+    let kept = region(&diff, RegionClass::Existing);
+    assert!(kept.end - kept.start > P - 20.0, "{kept:?}");
+}
+
+#[test]
 fn an_addition_keeps_its_end_when_the_audio_after_it_is_unrelated() {
     let (before, after) = (content(45, 1200.0), content(46, 1500.0));
     let (removed, added) = (content(47, 300.0), content(48, 800.0));
