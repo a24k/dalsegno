@@ -171,7 +171,8 @@ Baseline, from measured-facts section 4.5:
    measures.
 5. Move region edges to about 3 s, by walking outwards from inside the region at a fixed shift
    with a 5-second window. A 60-second window straddling an edge matches nothing, or matches past
-   the true edge. The ends of the cycle are where the loop was cut and no edges, so they stay.
+   the true edge. The ends of the cycle are where the loop was cut and no edges, so they
+   never move inwards.
 6. Split each new region at the silences between videos, where audio stops, and judge each video
    alone. Between equal shifts a video that is the same audio goes back to existing; between
    different shifts this runs in from each end, as the change lies between them. When no video

@@ -8,7 +8,7 @@ use super::{DiffConfig, Found, Region, Span, VersionCycle, Window};
 /// Moves the edges of matched regions from window precision to about a second.
 ///
 /// A window straddling an edge matches nothing, so raw regions stop short of the truth. The ends
-/// of the cycle are where the loop was cut and no edges, so they stay.
+/// of the cycle are where the loop was cut and no edges, so they never move inwards.
 pub(super) fn refine_edges(
     regions: &[Region],
     spans: &[Span],
@@ -23,14 +23,19 @@ pub(super) fn refine_edges(
         .map(|(index, (region, span))| match span.window {
             Window::Found(found) => {
                 let comparison = EdgeComparison::at(found, current, versions, config);
-                let mut moved = *region;
-                if index > 0 {
-                    moved.start = comparison.move_start(region.start);
+                let start = comparison.move_start(region.start);
+                let end = comparison.move_end(region.end);
+                let is_first = index == 0;
+                let is_last = index + 1 == regions.len();
+                Region {
+                    start: if is_first {
+                        start.min(region.start)
+                    } else {
+                        start
+                    },
+                    end: if is_last { end.max(region.end) } else { end },
+                    ..*region
                 }
-                if index + 1 < regions.len() {
-                    moved.end = comparison.move_end(region.end);
-                }
-                moved
             }
             Window::NoData | Window::NoMatch => *region,
         })
