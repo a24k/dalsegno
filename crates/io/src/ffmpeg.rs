@@ -377,7 +377,7 @@ fn parse_probe(stdout: &str) -> Option<MediaFacts> {
 fn parse_rate(rate: &str) -> Option<f64> {
     let (top, bottom) = rate.split_once('/')?;
     let (top, bottom): (f64, f64) = (top.parse().ok()?, bottom.parse().ok()?);
-    (bottom != 0.0).then(|| top / bottom)
+    (bottom != 0.0).then_some(top / bottom)
 }
 
 struct Output {
