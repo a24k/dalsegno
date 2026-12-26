@@ -36,10 +36,13 @@ fn empty() -> Prepared {
 }
 
 fn signals_of(data: &Prepared, from: f64) -> (Vec<LagRun>, Vec<Signal>) {
-    let config = config();
-    let tracked = track(data, P, from..data.end_time() - 60.0, &config, false);
-    let runs = summarise(&tracked, &config);
-    let signals = detect_signals(data, &runs, P, &config);
+    signals_with(data, from, &config())
+}
+
+fn signals_with(data: &Prepared, from: f64, config: &TrackConfig) -> (Vec<LagRun>, Vec<Signal>) {
+    let tracked = track(data, P, from..data.end_time() - 60.0, config, false);
+    let runs = summarise(&tracked, config);
+    let signals = detect_signals(data, &runs, P, config);
     (runs, signals)
 }
 
@@ -420,4 +423,44 @@ fn a_stretch_with_no_video_standing_out_ends_at_its_last_point() {
         panic!("{signals:?}");
     };
     assert_eq!(end, last_unmatched);
+}
+
+/// A cycle whose stretch at 1,200 s also plays 700 s later, where it matches better one cycle on.
+fn with_repeat() -> (Vec<f32>, Vec<f32>) {
+    let mut old = content(80, P);
+    let clip = old[19_000..23_000].to_vec();
+    let mut new = old.clone();
+    new[12_000..16_000].copy_from_slice(&clip);
+    let differs = content(81, 400.0);
+    for (at, (value, other)) in (12_000..16_000).zip(clip.iter().zip(&differs)) {
+        old[at] = value + (other - 8.0) * 0.3;
+    }
+    (old, new)
+}
+
+#[test]
+fn a_pass_that_ends_soon_after_repeated_material_signals_nothing() {
+    let (old, new) = with_repeat();
+    let data = prepared(&[&old[..], &new[..18_000]].concat());
+
+    let (runs, signals) = signals_with(&data, P + 10.0, &TrackConfig::default());
+
+    let repeated = runs.iter().filter(|run| run.points >= 10).count();
+    assert_eq!(repeated, 2, "{runs:?}");
+    assert_eq!(signals, []);
+}
+
+#[test]
+fn new_audio_soon_after_repeated_material_signals_when_the_pass_ends_in_it() {
+    let (old, new) = with_repeat();
+    let data = prepared(&[&old[..], &new[..16_000], &content(82, 250.0)].concat());
+
+    let (_, signals) = signals_with(&data, P + 10.0, &TrackConfig::default());
+
+    assert!(
+        signals
+            .iter()
+            .any(|signal| matches!(signal, Signal::Unmatched { .. })),
+        "{signals:?}"
+    );
 }

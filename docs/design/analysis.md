@@ -94,7 +94,9 @@ Evaluated after each tracking pass:
 
 A lasting lag holds for 10 points, longer than repeated material plays. Single points say little,
 as a window of flat music can match somewhere by chance, or match poorly where it should, so the
-stretch is judged as a whole, as in version comparison. Score drops alone never fire. After any signal, the old and new period comparison at 5 s
+stretch is judged as a whole, as in version comparison. An unmatched stretch that is the same audio one period earlier
+never signals either: a pass begins and ends anywhere, and next to repeated material that leaves too
+few points for the period's own lag to be the lasting one. Score drops alone never fire. After any signal, the old and new period comparison at 5 s
 steps narrows the start and end to within the window size (±30–60 s).
 
 ## Change lifecycle

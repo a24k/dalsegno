@@ -12,6 +12,8 @@ const VIDEO_SECONDS: (f64, f64) = (90.0, 330.0);
 /// One video in this many is flat, which correlates poorly.
 const FLAT_EVERY: usize = 6;
 const SONG_SECONDS: f64 = 211.0;
+/// How much longer a replacement of nearly the same length is.
+const NEAR_SECONDS: f64 = 3.0;
 /// The slip seen on a real stream, which is no whole number of fragments.
 const SLIP_SECONDS: f64 = 4.1;
 /// A cycle on a real stream once came this much short.
@@ -60,13 +62,15 @@ pub enum Kind {
     EqualLength90,
     /// A whole video replaced by one of the same length.
     EqualLengthVideo,
+    /// A whole video replaced by one a few seconds longer.
+    NearLengthVideo,
     /// Two videos fewer.
     Shrinkage,
 }
 
 impl Kind {
     /// Every kind, in the order of the report.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Unchanged,
         Self::UnchangedLouder,
         Self::UnchangedNoisy,
@@ -84,6 +88,7 @@ impl Kind {
         Self::EqualLength60,
         Self::EqualLength90,
         Self::EqualLengthVideo,
+        Self::NearLengthVideo,
         Self::Shrinkage,
     ];
 
@@ -274,6 +279,14 @@ pub fn case(kind: Kind, seed: u64) -> Case {
             edit.remove(at, after_two);
             edit.add(&song(&mut generator, SONG_SECONDS));
             edit.keep(&values[after_two..]);
+        }
+        Kind::NearLengthVideo => {
+            let to = next - bins(SILENCE_SECONDS);
+            edit.keep(&values[..at]);
+            edit.remove(at, to);
+            let length = seconds(to - at) + NEAR_SECONDS;
+            edit.add(&video(&mut generator, length, false));
+            edit.keep(&values[to..]);
         }
         Kind::EqualLength60 | Kind::EqualLength90 | Kind::EqualLengthVideo => {
             let (from, to) = match kind {
