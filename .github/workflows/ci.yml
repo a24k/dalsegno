@@ -11,6 +11,10 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # Compiling takes far longer than the tests. `core` and the dependencies keep the optimisation
+  # that Cargo.toml gives them by name, and a panic in CI still names its file and line.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_DEV_OPT_LEVEL: "0"
 
 jobs:
   # Decides which areas a pull request touches. A push to main and the call from CD run every job,
