@@ -3,6 +3,8 @@ name: CD
 on:
   push:
     tags: ["v*"]
+  # A patch release starts it on the tag it made (patch-release.yml).
+  workflow_dispatch:
 
 permissions:
   contents: read

@@ -161,12 +161,14 @@ The work area is on local disk, and finished output is transferred to the NAS li
 - **Build stages:** Node builds `web/`, Rust builds the binary with the UI embedded,
   and a slim runtime carries the binary, ffmpeg, standalone yt-dlp and Deno.
 - **yt-dlp:** pinned with `ARG YTDLP_VERSION`. Renovate watches the yt-dlp GitHub releases
-  and opens and auto-merges a version bump, CI builds and publishes the image, and Watchtower
-  or existing GitOps swaps it in. If URL resolution starts failing before the rebuild lands,
-  the stream enters `error` and the notification suggests that update.
+  and opens a version bump at once. Merging it changes no host: it opens the pull request for the
+  next patch release, and merging that publishes the image, which Watchtower or existing GitOps
+  swaps in (D-32). If URL resolution starts failing before then, the stream enters `error` and the
+  notification suggests that update.
 - **Image:** a tag `v1.2.3` runs CD, which runs all of CI and then publishes
   `ghcr.io/a24k/dalsegno` as `1.2.3`, `1.2` and `latest`. The tag must match `Cargo.toml`. A tag
-  `v1.2.3-rc.1` publishes only `1.2.3-rc.1`. A merge publishes nothing (D-32).
+  `v1.2.3-rc.1` publishes only `1.2.3-rc.1`. A merge publishes nothing, except that of a
+  patch release's pull request, which makes its tag (D-32).
 - **Volumes:** `/data` local disk, `/config` settings and cookie, `/library` NAS.
 - **User:** root by default, so `/data` can be created and an export can set its owner
   with `--owner`. On an NFS library with root squashing, run as the library owner's uid:gid,
