@@ -337,6 +337,12 @@ run happens on that, so the release is what was run. A new database schema raise
 minor version, as migrations only go forward and an older build refuses a newer database, so going
 back over one needs the database as it was. Back it up before such an update.
 
+Only a patch release is prepared by a workflow. Once a merged Renovate update changes what the image
+ships, it keeps a pull request open that raises the patch version and lists everything on `main`
+since the last release. Merging that pull request is the choice to release: the workflow then tags
+the merge and starts CD. It offers none while `main` carries the version of a release under way or
+a new schema.
+
 ### D-33 Live updates come from reading the database
 
 Jobs, streams and changes are written from many places in `app` and `store`, by the runner, the
