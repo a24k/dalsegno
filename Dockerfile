@@ -8,7 +8,7 @@ RUN npm ci
 COPY web ./
 RUN npm run build
 
-FROM rust:1.99-slim-trixie AS build
+FROM rust:1.100-slim-trixie AS build
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends cmake g++ make
 WORKDIR /src
