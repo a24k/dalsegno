@@ -33,7 +33,7 @@ RUN cargo build --release --locked --package dalsegno
 
 FROM debian:trixie-slim AS tools
 ARG YTDLP_VERSION=2026.12.12
-ARG DENO_VERSION=2.9.9
+ARG DENO_VERSION=2.9.10
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends ca-certificates curl unzip
 RUN curl --fail --location --silent --show-error --output /usr/local/bin/yt-dlp \
