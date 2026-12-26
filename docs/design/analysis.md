@@ -121,8 +121,10 @@ Provisional creation enqueues prefetch, sets the DVR deadline and notifies. Conf
 creates the version, holds its audio and features, runs diff and self-checks, prefetches the
 video of each `new` region, and notifies once more (D-08). When that cycle is the old version again (every region `existing` and in
 order, every check passed, the period within the check tolerance), the signal was a passing
-glitch: the change is dismissed with its comparison kept, no version is made, the period stays,
-and the notification says there is nothing to export.
+glitch: the change is dismissed with its comparison kept, no version is made, the old one stays,
+and the notification says there is nothing to export. The period that tracking
+follows moves only if the last 10 minutes play at another lag within that tolerance. A period measured
+across a skip is off by its length, and would signal the true lag in every cycle.
 
 A comparison that fails a check does neither. The regions do not explain the period change, which is no
 evidence of a new version, so the change stays open and is compared again a cycle later. A single skip
@@ -144,6 +146,8 @@ Baseline, from measured-facts section 4.5:
 4. Convert to `shift = t_new − t_old`, and detect where shift changes. A shift held for under
    5 minutes is a brief flip, because repeated material matches its other occurrences for as
    long as it plays.
+   What lies before the first lasting region and after the last one is judged as a whole at that
+   region's shift, as a cycle is a loop cut somewhere and its ends have a neighbour on one side only.
    Silence or a gap between equal shifts is bridged. Any other gap between two lasting regions
    of one shift is judged as a whole at that shift, or at the shift of the region after it, as
    equal shifts can differ by the shift tolerance. Each is tried within 0.2 s because bins of

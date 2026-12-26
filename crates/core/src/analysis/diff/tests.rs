@@ -617,3 +617,44 @@ fn a_copy_signalled_only_after_it_played_is_still_found_whole() {
         diff.regions
     );
 }
+
+/// Compares a cycle whose first or last 100 s also play in the middle, where they match better.
+fn compare_with_repeat_at(end: std::ops::Range<usize>, added: Option<&[f32]>) -> Diff {
+    let mut old = content(95, P);
+    let clip = old[14_000..15_000].to_vec();
+    let mut new = old.clone();
+    new[end.clone()].copy_from_slice(added.unwrap_or(&clip));
+    let differs = content(96, 100.0);
+    for (at, (value, other)) in end.zip(clip.iter().zip(&differs)) {
+        old[at] = value + (other - 8.0) * 0.3;
+    }
+    compare_cycles(&old, &new)
+}
+
+#[test]
+fn repeated_material_at_either_end_of_the_cycle_stays_existing() {
+    for end in [0..1_000, 29_000..30_000] {
+        let diff = compare_with_repeat_at(end.clone(), None);
+
+        assert_eq!(
+            classes(&diff),
+            [RegionClass::Existing],
+            "{end:?}: {:?}",
+            diff.regions
+        );
+    }
+}
+
+#[test]
+fn new_audio_at_either_end_of_the_cycle_stays_new() {
+    let added = content(97, 100.0);
+    for end in [0..1_000, 29_000..30_000] {
+        let diff = compare_with_repeat_at(end.clone(), Some(&added));
+
+        assert!(
+            classes(&diff).contains(&RegionClass::New),
+            "{end:?}: {:?}",
+            diff.regions
+        );
+    }
+}
