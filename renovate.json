@@ -53,6 +53,12 @@
       "groupName": "base images minor and patch"
     },
     {
+      "description": "Rust in one PR: the toolchain of CI and development, and the image that builds",
+      "matchDepNames": ["rust"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "Rust"
+    },
+    {
       "description": "yt-dlp keeps up with YouTube, so its releases come at once, on their own",
       "matchDepNames": ["yt-dlp/yt-dlp"],
       "minimumReleaseAge": null

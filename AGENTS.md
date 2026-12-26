@@ -32,6 +32,8 @@ to `127.0.0.1:8737`, or to `DALSEGNO_API`. A debug build reads `web/dist` from d
 
 ## Checks
 
+`rust-toolchain.toml` names the Rust version, so a new lint arrives with the update that brings it.
+
 The same as CI:
 
 ```sh

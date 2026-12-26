@@ -1,0 +1,5 @@
+# Renovate raises it, together with the Dockerfile's Rust.
+[toolchain]
+channel = "1.101.0"
+profile = "minimal"
+components = ["clippy", "llvm-tools", "rustfmt"]
