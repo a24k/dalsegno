@@ -63,6 +63,8 @@ pub struct OpenChange {
     pub start_time: f64,
     /// Stream time of the latest signal.
     pub last_signal_time: f64,
+    /// When the old version's last cycle leaves the DVR, in Unix milliseconds.
+    pub dvr_deadline_at: Option<i64>,
     /// Net change so far, in seconds.
     pub last_delta: f64,
 }
@@ -311,8 +313,8 @@ impl Database {
         Ok(self
             .connection
             .query_row(
-                "SELECT id, old_version_id, start_time, last_signal_time, last_delta \
-                 FROM changes WHERE program_id = ?1 AND state = 'provisional'",
+                "SELECT id, old_version_id, start_time, last_signal_time, last_delta, \
+                 dvr_deadline_at FROM changes WHERE program_id = ?1 AND state = 'provisional'",
                 [program_id],
                 |row| {
                     Ok(OpenChange {
@@ -321,6 +323,7 @@ impl Database {
                         start_time: row.get(2)?,
                         last_signal_time: row.get(3)?,
                         last_delta: row.get(4)?,
+                        dvr_deadline_at: row.get(5)?,
                     })
                 },
             )

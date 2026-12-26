@@ -36,6 +36,9 @@ const DELTA_TOLERANCE: f64 = 5.0;
 /// Video is fetched this far either side of a change.
 const PREFETCH_MARGIN_SECONDS: f64 = 300.0;
 pub(crate) const DVR_MS: i64 = 120 * 3600 * 1000;
+/// A change is confirmed with a failed check rather than left with less of the DVR than this, as
+/// its video must still be there to export.
+const LAST_CHANCE_MS: i64 = 24 * 3600 * 1000;
 const MILLIS_PER_SECOND: f64 = 1_000.0;
 
 /// What a pass did.
@@ -320,7 +323,8 @@ impl Pass<'_> {
     }
 
     /// Closes a change once a whole cycle has passed without another signal: dismissed when
-    /// that cycle is the old version, confirmed otherwise.
+    /// that cycle is the old version, confirmed when every check passed. A failed check says
+    /// neither, so the change waits for another cycle, as long as the DVR leaves time.
     fn try_close(
         &self,
         program: i64,
@@ -337,8 +341,39 @@ impl Pass<'_> {
         if is_no_change(&closing, old.period) {
             return self.dismiss(change, &closing).map(Some);
         }
+        if !is_checked(&closing.diff) && self.can_wait(&change, closing.period) {
+            return self.wait_a_cycle(&change, &closing).map(|()| None);
+        }
         self.confirm(program, change, old, closing)
             .map(|id| Some(Closed::Confirmed(id)))
+    }
+
+    /// Whether a comparison a cycle from now still leaves time to export the change.
+    fn can_wait(&self, change: &OpenChange, period: f64) -> bool {
+        let next = self.now + (period * MILLIS_PER_SECOND) as i64;
+        change
+            .dvr_deadline_at
+            .is_some_and(|deadline| next + LAST_CHANCE_MS < deadline)
+    }
+
+    /// Keeps a change open until a whole cycle from here has been seen.
+    fn wait_a_cycle(&self, change: &OpenChange, closing: &Closing) -> Result<(), AcquireError> {
+        let until = self.data.end_time();
+        lock(self.database)?.update_change_signal(change.id, until, change.last_delta)?;
+        let failed: Vec<&str> = closing
+            .diff
+            .checks
+            .iter()
+            .filter(|check| !check.passed)
+            .map(|check| check.name.as_str())
+            .collect();
+        tracing::info!(
+            stream = self.row.id,
+            change = change.id,
+            ?failed,
+            "change left open for another cycle, as its comparison failed a check"
+        );
+        Ok(())
     }
 
     /// Closes a change whose closing cycle is the old version, keeping the version and period.
@@ -536,9 +571,13 @@ fn is_no_change(closing: &Closing, old_period: f64) -> bool {
             .regions
             .iter()
             .all(|region| region.class == RegionClass::Existing && !region.moved);
-    let is_checked = diff.checks.iter().all(|check| check.passed);
     let tolerance = DiffConfig::default().check_tolerance;
-    is_all_existing && is_checked && (closing.period - old_period).abs() <= tolerance
+    is_all_existing && is_checked(diff) && (closing.period - old_period).abs() <= tolerance
+}
+
+/// Whether the regions explain the change of period.
+fn is_checked(diff: &Diff) -> bool {
+    diff.checks.iter().all(|check| check.passed)
 }
 
 fn compare_cycles(
@@ -908,6 +947,64 @@ mod tests {
             ),
             1
         );
+    }
+
+    /// Bins of a cycle longer than the three hours that period estimation looks back, so that
+    /// after a slip it can see the short cycle alone.
+    const LONG_PERIOD: usize = 120_000;
+    /// Bins that playback skips once.
+    const SKIPPED: usize = 442;
+
+    /// A stream whose playback skipped once, up to where the short cycle is compared. Returns it
+    /// with its cycle and the change that the skip opened.
+    fn skipped_once(seed: u64) -> (Fixture, Vec<f32>, i64) {
+        let mut fixture = Fixture::new();
+        let cycle = noise(seed, LONG_PERIOD);
+        let (skip, seen) = (LONG_PERIOD / 2, LONG_PERIOD / 2 + 20_000);
+        fixture.store(&[&cycle[..], &cycle].concat());
+        fixture.pass();
+        fixture.store(&[&cycle[..skip], &cycle[skip + SKIPPED..seen]].concat());
+        let opened = fixture.pass().opened.expect("a change");
+        fixture.store(&[&cycle[seen..], &cycle[..skip + 10_000]].concat());
+        (fixture, cycle, opened)
+    }
+
+    #[test]
+    fn a_failed_check_leaves_a_change_open_until_the_old_version_is_back() {
+        let (mut fixture, cycle, opened) = skipped_once(20);
+
+        let short = fixture.pass();
+
+        assert_eq!((short.confirmed, short.dismissed), (None, None));
+        assert_eq!(fixture.count("SELECT COUNT(*) FROM versions"), 1);
+        assert_eq!(fixture.count("SELECT COUNT(*) FROM notifications"), 1);
+        let rest = LONG_PERIOD / 2 + 10_000;
+        fixture.store(&[&cycle[rest..], &cycle[..rest]].concat());
+        assert_eq!(fixture.pass().dismissed, None, "less than a cycle later");
+        fixture.store(&cycle[rest..rest + 10_000]);
+
+        let back = fixture.pass();
+
+        assert_eq!(
+            (back.confirmed, back.dismissed),
+            (None, Some(opened)),
+            "{back:?}"
+        );
+    }
+
+    #[test]
+    fn a_failed_check_does_not_hold_a_change_past_the_time_to_export_it() {
+        let (fixture, _, opened) = skipped_once(21);
+        lock(&fixture.database)
+            .unwrap()
+            .connection()
+            .execute(
+                "UPDATE changes SET dvr_deadline_at = ?1",
+                [1_000 + LAST_CHANCE_MS],
+            )
+            .unwrap();
+
+        assert_eq!(fixture.pass().confirmed, Some(opened));
     }
 
     #[test]

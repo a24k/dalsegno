@@ -103,7 +103,8 @@ steps narrows the start and end to within the window size (±30–60 s).
 stateDiagram-v2
   [*] --> provisional: signal
   provisional --> provisional: more regions, or further change
-  provisional --> confirmed: one stable cycle seen
+  provisional --> provisional: a check failed, wait a cycle
+  provisional --> confirmed: one stable cycle seen, checks passed
   provisional --> dismissed: that cycle is the old version
   confirmed --> resolved: exports done
   confirmed --> dismissed: operator
@@ -121,7 +122,15 @@ creates the version, holds its audio and features, runs diff and self-checks, pr
 video of each `new` region, and notifies once more (D-08). When that cycle is the old version again (every region `existing` and in
 order, every check passed, the period within the check tolerance), the signal was a passing
 glitch: the change is dismissed with its comparison kept, no version is made, the period stays,
-and the notification says there is nothing to export. Each state change commits together with
+and the notification says there is nothing to export.
+
+A comparison that fails a check does neither. The regions do not explain the period change, which is no
+evidence of a new version, so the change stays open and is compared again a cycle later. A single skip
+of playback looks like this: one short cycle, and then the old version again, which dismisses the
+change. Waiting must not lose a real change, so once another cycle would leave less than a day of the
+DVR the change is confirmed with its failed check shown (D-08).
+
+Each state change commits together with
 its outbox row, so a crash can neither lose nor duplicate an alert (D-25).
 
 ## Version comparison
@@ -184,8 +193,8 @@ pub struct SelfCheck { name: String, expected: f64, actual: f64, tolerance: f64,
   the other two this does not rest on region lengths. It does not find changes (D-30).
 
 Tolerance starts at 5 s (the known example is off by 1 s). Lengths depend on region edges, each
-good to about 3 s, so the second check allows at least 3 s per edge. A failure asks for human
-review and never blocks the workflow.
+good to about 3 s, so the second check allows at least 3 s per edge. A failure delays confirmation
+([above](#change-lifecycle)) and then asks for human review. It never blocks the workflow.
 
 The second check is weaker than it looks. Regions divide each cycle without gaps, so it mostly
 restates the first, and on the known example they agree to the tenth of a second. Treat a pass as
