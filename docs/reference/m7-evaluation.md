@@ -22,7 +22,8 @@ own, and the analysis reads them as a pass of the service does. Each kind of cas
 - **Louder** is 3 dB up. **Noisy** is noise that the level of a flat video barely rises above.
 - A **slip** skips 4.1 s of playback inside a video, and **slip back** is the return from one. A **long
   slip** skips 44.2 s. Both were seen on the reference stream (#49, #91), and neither is a change.
-- **Equal length** cases replace the middle 60 or 90 s of a video, or a whole one.
+- **Equal length** cases replace the middle 60 or 90 s of a video, or a whole one. **Near length** replaces a
+  whole one by a video 3 s longer.
 
 **Found** counts new stretches reported over at least half their length. **False signals** are those
 raised where nothing changed.
@@ -50,6 +51,7 @@ Measured on 2026-12-27. The figures are in [m7-baseline.json](m7-baseline.json).
 | equal length 60 | 8 of 12 | 0 | 0.64, 0.666 | 0.571, 0.499 | 16.9, 40.2 | 10 of 12 | 2 of 12 | 0 | 0 |
 | equal length 90 | 11 of 12 | 0 | 0.755, 0.912 | 0.755, 0.912 | 14.8, 34.5 | 12 of 12 | 6 of 12 | 0 | 0 |
 | equal length video | 12 of 12 | 0 | 0.989, 1 | 0.989, 1 | 1, 1 | 12 of 12 | 10 of 12 | 0 | 0 |
+| near length video | 12 of 12 | 0 | 0.989, 1 | 0.989, 1 | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
 | shrinkage | – | 0 | –, – | 0.998, 0.998 | –, – | 12 of 12 | 12 of 12 | 0 | 0 |
 
 What stands out:

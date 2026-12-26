@@ -260,8 +260,33 @@ pub fn detect_signals(
             end: last.end,
         });
     }
-    signals.extend(unmatched_signals(data, runs, config));
+    let own = own_lag(runs, period, config);
+    signals.extend(
+        unmatched_signals(data, runs, config)
+            .into_iter()
+            .filter(|signal| !plays_at(data, signal, own, config)),
+    );
     signals
+}
+
+/// The lag of the longest run at the period, which is known only to within the lag tolerance.
+fn own_lag(runs: &[LagRun], period: f64, config: &TrackConfig) -> f64 {
+    runs.iter()
+        .filter_map(|run| Some((run.points, run.lag?)))
+        .filter(|(_, lag)| (lag - period).abs() <= config.lag_tolerance)
+        .max_by_key(|(points, _)| *points)
+        .map_or(period, |(_, lag)| lag)
+}
+
+/// Whether the audio of an unmatched signal is what played one period earlier.
+///
+/// A pass begins and ends anywhere. Where that leaves too few points for the period's own lag to
+/// last, repeated material nearby can last longer, and its lag says nothing about other audio.
+fn plays_at(data: &Prepared, signal: &Signal, lag: f64, config: &TrackConfig) -> bool {
+    let Signal::Unmatched { start, end } = *signal else {
+        return false;
+    };
+    is_same_audio(data, start, data, start - lag, end - start + config.step) == Some(true)
 }
 
 /// Finds content that differs from the cycle before.
