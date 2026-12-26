@@ -32,7 +32,7 @@ RUN test -f web/dist/index.html
 RUN cargo build --release --locked --package dalsegno
 
 FROM debian:trixie-slim AS tools
-ARG YTDLP_VERSION=2026.12.06
+ARG YTDLP_VERSION=2026.12.12
 ARG DENO_VERSION=2.9.9
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends ca-certificates curl unzip
