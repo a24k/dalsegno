@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # One image: the service and the commands it runs (see docs/design/architecture.md).
 
 FROM node:26-trixie-slim AS web
@@ -11,7 +12,19 @@ FROM rust:1.99-slim-trixie AS build
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends cmake g++ make
 WORKDIR /src
+# The dependencies build on stub crates, in a layer that stays cached until a manifest changes.
+# The stubs and what they built go, so that nothing of them can pass for the real crates.
 COPY Cargo.toml Cargo.lock ./
+COPY --parents crates/*/Cargo.toml ./
+RUN for crate in crates/*; do \
+        mkdir "$crate/src" \
+        && touch "$crate/src/lib.rs" \
+        && echo 'fn main() {}' > "$crate/src/main.rs" \
+        || exit 1; \
+    done \
+    && cargo build --release --locked --package dalsegno \
+    && cargo clean --release --workspace \
+    && rm -r crates
 COPY crates crates
 # The binary embeds the UI; a build without it would still compile, so check it is there.
 COPY --from=web /src/web/dist web/dist
