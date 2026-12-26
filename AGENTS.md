@@ -16,6 +16,10 @@ from the issues of the current milestone.
 - **Tests never reach YouTube.** Real fixtures load from `DALSEGNO_FIXTURES`, and tests that need
   them skip without it.
 - **Every change goes through a PR**, which closes its issue with `Closes #N`.
+- **Branches are named `type/topic`**, such as `feat/export-progress`: the type is that of the
+  commit (`feat`, `fix`, `docs`, `chore`, `ci`) or `release`, and the topic is a few words in
+  kebab-case. Use this name even when a session starts on an assigned branch such as `claude/…`.
+  Renovate names its own.
 - **Releases follow D-32.** The tag matches the version in `Cargo.toml`, and a milestone's run
   happens on a `-rc.N` first.
 
