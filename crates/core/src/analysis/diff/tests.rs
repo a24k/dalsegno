@@ -431,6 +431,16 @@ fn flat_audio_after_an_addition_stays_existing_with_no_silence_to_mark_it() {
 }
 
 #[test]
+fn a_cycle_that_windows_do_not_fill_is_compared_to_its_ends() {
+    let cycle = content(99, P + 29.0);
+
+    let diff = compare_cycles(&cycle, &cycle);
+
+    let kept = region(&diff, RegionClass::Existing);
+    assert!(kept.end - kept.start >= P + 29.0, "{kept:?}");
+}
+
+#[test]
 fn flat_audio_at_the_end_of_the_cycle_loses_nothing() {
     let (flat_old, flat_new) = flat_copies(200.0);
     // Its first part is clear, so the edge walk has something to start from.

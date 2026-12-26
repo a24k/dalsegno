@@ -599,9 +599,10 @@ fn the_10_26_insertion_is_found_by_comparing_cycles() {
 
     let found = new_regions_between_cycles(&values, RECENT_START, end, 37_648.7);
 
-    // "About 16 minutes in and about 4 minutes out" in the measured facts.
+    // It replaced nothing. The flat audio before it, once measured as 4 minutes out and in again,
+    // plays one old period earlier, and the audio after it one new period earlier.
     assert_eq!(found.len(), 1, "{found:?}");
-    assert_near(found[0].1 - found[0].0, 16.0 * 60.0, 60.0);
+    assert_near(found[0].1 - found[0].0, INSERTION, 10.0);
 }
 
 #[test]
