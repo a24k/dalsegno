@@ -36,14 +36,14 @@ Measured on 2026-12-27. The figures are in [m7-baseline.json](m7-baseline.json).
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | unchanged | – | 0 | –, – | –, – | –, – | 12 of 12 | – | 0 | 0 |
 | unchanged louder | – | 0 | –, – | –, – | –, – | 12 of 12 | – | 0 | 0 |
-| unchanged noisy | – | 0 | –, – | 0, – | –, – | 5 of 12 | – | 0 | 0 |
+| unchanged noisy | – | 0 | –, – | –, – | –, – | 12 of 12 | – | 0 | 0 |
 | slip | – | 0 | –, – | –, – | –, – | 12 of 12 | – | 0 | 0 |
 | slip back | – | 0 | –, – | –, – | –, – | 12 of 12 | – | 0 | 0 |
-| slip in flat | – | 12 | 0, – | 0, – | –, – | 5 of 12 | – | 0 | 0 |
+| slip in flat | – | 12 | 0, – | 0, – | –, – | 12 of 12 | – | 0 | 0 |
 | long slip | – | 0 | –, – | –, – | –, – | 0 of 12 | – | 12 | 0 |
 | insertion | 12 of 12 | 0 | 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
 | insertion louder | 12 of 12 | 0 | 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
-| insertion noisy | 12 of 12 | 0 | 0.995, 0.995 | 0, – | 1, 1 | 3 of 12 | 12 of 12 | 0 | 0 |
+| insertion noisy | 12 of 12 | 0 | 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
 | insertion of three | 12 of 12 | 0 | 0.998, 0.998 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
 | repeated insertion | 36 of 36 | 0 | 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
 | copied video | 12 of 12 | 0 | 0.995, 0.995 | –, – | 1, 1.2 | 12 of 12 | 12 of 12 | 0 | 0 |
@@ -60,7 +60,8 @@ What stands out:
   comparison also calls the audio around a slip new, as in #91. Elsewhere it does not.
 - Replacements of 60 s and 90 s are still missed at times, and the shorter the more. Tracking misses more
   of them than comparison does.
-- Noise makes deletions appear in cycles that lost nothing, and fails the self-checks.
+- Noise no longer makes deletions appear in cycles that lost nothing. They came from the ends of the
+  cycle, which were moved inwards as if they were edges.
 - Everything else is found, with edges within about 1 s, which is the silence after a video, where either
   side is right.
 
@@ -89,8 +90,9 @@ hours before at any steady distance. The other confirmed changes hold audio that
 | A failed check waits a cycle | 6 | 5 | 1 |
 | The ends of a cycle are judged, and a drifted period is corrected | 6 | 2 | 1 |
 | Audio that played one period earlier and slips of up to 5 s signal nothing | 2 | 2 | 1 |
+| The old cycle is read at the period tracking follows | 2 | 1 | 1 |
 
-The false change that is left has a skip of 46.6 s inside the old cycle. The replay is not in the
+The false signal that is left is a skip of 46.6 s, which is dismissed two cycles later. The replay is not in the
 repository, as its data is not (D-19).
 
 ## Not covered

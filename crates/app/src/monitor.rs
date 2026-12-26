@@ -357,6 +357,10 @@ impl Pass<'_> {
         let old = lock(self.database)?
             .version(change.old_version_id)?
             .unwrap_or(version);
+        let old = VersionRow {
+            period: corrected_period(old.period, period),
+            ..old
+        };
         let Some(closing) = compare_cycles(self.data, period, &change, &old) else {
             return Ok(None);
         };
@@ -618,6 +622,17 @@ struct Closing {
     period: f64,
     start: f64,
     diff: Diff,
+}
+
+/// Returns the period to compare an old version at: what tracking follows, when that is as close as
+/// measurement allows.
+///
+/// A version keeps the period it was first measured with, which is off by the length of a skip when
+/// it was measured across one. Tracking is corrected since, and audio that is read one period back
+/// has to be read at the right place.
+fn corrected_period(recorded: f64, followed: f64) -> f64 {
+    let is_close = (recorded - followed).abs() <= TrackConfig::default().slip_tolerance;
+    if is_close { followed } else { recorded }
 }
 
 /// How a change was closed.
@@ -1093,6 +1108,35 @@ mod tests {
         assert_eq!(after.opened, None);
         assert!((after.period.unwrap() - 3_000.0).abs() < 0.2, "{after:?}");
         assert_eq!(fixture.count("SELECT COUNT(*) FROM versions"), 1);
+    }
+
+    #[test]
+    fn a_version_measured_across_a_skip_is_compared_at_the_period_that_tracking_follows() {
+        let mut fixture = Fixture::new();
+        let mut cycle = noise(25, PERIOD);
+        // The compared cycle ends in flat audio that is too weak to be found by searching.
+        for value in &mut cycle[PERIOD - 1_600..] {
+            *value = 8.0 + (*value - 8.0) * 0.25;
+        }
+        let mut weak = cycle.clone();
+        let added = noise(27, 1_600);
+        for (value, other) in weak[PERIOD - 1_600..].iter_mut().zip(&added) {
+            *value += (other - 8.0) * 0.35;
+        }
+        fixture.store(&[&cycle[..], &cycle, &cycle].concat());
+        fixture.pass();
+        lock(&fixture.database)
+            .unwrap()
+            .connection()
+            .execute("UPDATE versions SET period_audio = 2998.0", [])
+            .unwrap();
+        fixture.store(&glitched(&cycle, 26));
+        let opened = fixture.pass().opened.expect("a change");
+        fixture.store(&[&cycle[..], &weak].concat());
+
+        let closed = fixture.pass();
+
+        assert_eq!(closed.dismissed, Some(opened), "{closed:?}");
     }
 
     #[test]

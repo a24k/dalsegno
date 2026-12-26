@@ -151,6 +151,8 @@ Baseline, from measured-facts section 4.5:
 1. Cut the current cycle into 60-second windows at 30-second steps.
 2. Search each in every stored version's cycle, extended by one window either side for the seam.
    Later steps stay inside it too: a position past its end is read one period back.
+   The period is the one tracking follows, when the version's own is within 5 s of it: a version
+   measured across a skip keeps a period that is off by the skip.
 3. Per window, record best version, position and score.
 4. Convert to `shift = t_new − t_old`, and detect where shift changes. A shift held for under
    5 minutes is a brief flip, because repeated material matches its other occurrences for as
@@ -159,8 +161,8 @@ Baseline, from measured-facts section 4.5:
    region's shift, as a cycle is a loop cut somewhere and its ends have a neighbour on one side only.
    Silence or a gap between equal shifts is bridged. Any other gap between two lasting regions
    of one shift is judged as a whole at that shift, or at the shift of the region after it, as
-   equal shifts can differ by the shift tolerance. Each is tried within 0.2 s because bins of
-   two versions differ in phase: correlation of at least 0.3 and mean absolute difference of at most 0.35
+   equal shifts can differ by the shift tolerance. Each is tried within 0.5 s, because bins of
+   two versions differ in phase and a period measures a few tenths off: correlation of at least 0.3 and mean absolute difference of at most 0.35
    mean the same audio, provided no 120-second piece differs by more than 0.7, which keeps a
    short replacement from hiding in a long gap. This is one comparison, so it can be far weaker than a search over a
    cycle, and flat, loud music needs it, as its correlation collapses while its level stays
@@ -169,7 +171,7 @@ Baseline, from measured-facts section 4.5:
    measures.
 5. Move region edges to about 3 s, by walking outwards from inside the region at a fixed shift
    with a 5-second window. A 60-second window straddling an edge matches nothing, or matches past
-   the true edge.
+   the true edge. The ends of the cycle are where the loop was cut and no edges, so they stay.
 6. Split each new region at the silences between videos, where audio stops, and judge each video
    alone. Between equal shifts a video that is the same audio goes back to existing; between
    different shifts this runs in from each end, as the change lies between them. When no video
