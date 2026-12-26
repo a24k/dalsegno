@@ -88,7 +88,7 @@ Evaluated after each tracking pass:
 
 | Signal | Condition | Meaning |
 | --- | --- | --- |
-| Lag shift | A run of at least 10 minutes settles at `P + Δ`, `Δ` over 5 s | Net change of Δ. |
+| Lag shift | A run of at least 10 minutes settles at `P + Δ`, `Δ` over 5 s. From −5 to −90 s, only once it outlasts a cycle | Net change of Δ. |
 | Unmatched run | At least 30 seconds between two runs at one lasting lag that are not the same audio at that lag, a stretch of at least 4 points after a lasting lag that is not, or at least 4 consecutive `NoMatch` points where no lag applies. `NoData` splits a stretch and never counts (D-04, D-05). | New content, including a net-zero replacement. |
 | Lost track | No stable run for 30 minutes | Widen the search until a run stabilises (D-01), and treat the interval as a transition (D-09). |
 
@@ -103,6 +103,13 @@ A shift of up to 5 s is a slip of playback and no change: when nothing else sign
 the new lag. A video that made way for one of nearly the same length moves the lag as little, so the
 stretch between the two lags still signals, unless it plays at the old lag up to some moment and at the
 new one from there.
+
+A lag that is 5 to 90 s shorter is a longer skip of playback, or a short video that was removed. For one
+cycle the audio is the same for both. Then a skipped stretch plays again and the lag returns, while a removed
+video stays away. When all audio around the place played before, the shift therefore signals only once it has
+outlasted a cycle, dated from where the stretch was first left out. The return from a skip signals nothing, as
+that audio is what played two cycles earlier. New audio at the place signals at once, and so does a shorter
+lag beyond 90 s. The wait costs one cycle of the DVR's seven days, and a removal brings nothing new to record.
 
 After any signal, the old and new period comparison at 5 s steps narrows the start and end to within the
 window size (±30–60 s).

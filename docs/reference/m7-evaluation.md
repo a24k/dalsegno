@@ -40,7 +40,7 @@ Measured on 2026-12-27. The figures are in [m7-baseline.json](m7-baseline.json).
 | slip | – | 0 | –, – | –, – | –, – | 12 of 12 | – | 0 | 0 |
 | slip back | – | 0 | –, – | –, – | –, – | 12 of 12 | – | 0 | 0 |
 | slip in flat | – | 0 | –, – | –, – | –, – | 12 of 12 | – | 0 | 0 |
-| long slip | – | 0 | –, – | –, – | –, – | 0 of 12 | – | 12 | 0 |
+| long slip | – | 0 | –, – | –, – | –, – | 0 of 12 | – | 0 | 0 |
 | insertion | 12 of 12 | 0 | 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
 | insertion louder | 12 of 12 | 0 | 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
 | insertion noisy | 12 of 12 | 0 | 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
@@ -56,7 +56,7 @@ Measured on 2026-12-27. The figures are in [m7-baseline.json](m7-baseline.json).
 
 What stands out:
 
-- A long slip still raises a signal, and a slip of up to 5 s does not.
+- No slip raises a signal, long or short. A long one still fails the checks of a comparison, as it should.
 - Comparison finds every replacement, and tracking raises a signal for each.
 - Noise no longer makes deletions appear in cycles that lost nothing. They came from the ends of the
   cycle, which were moved inwards as if they were edges.
@@ -114,12 +114,27 @@ hours before at any steady distance. The other confirmed changes hold audio that
 | The old cycle is read at the period tracking follows | 2 | 1 | 1 |
 | Segment alignment | 2 | 1 | 1 |
 | Each second between two runs at one lag is compared | 2 | 1 | 1 |
+| A lag up to 90 s shorter waits a cycle before it signals | 1 | 1 | 1 |
 
 Segment alignment also explains the real change in full: 786.0 s of new audio and nothing deleted, where the period
 grew by 786.5 s. Before, it was 598 s of new audio, a revival cut into pieces, and a deletion that never happened.
 
-The false signal that is left is a skip of 46.6 s, which is dismissed two cycles later. The replay is not in the
+The last false signal was a skip of 46.6 s, which was dismissed two cycles later. The replay is not in the
 repository, as its data is not (D-19).
+
+## Skips in real audio
+
+The stored lags of 54 days hold four skips of 44 to 63 s. Each time the lag returned one cycle later. No short
+video was removed in that time, so removals were made: three cycles of real audio, with a stretch left out of one
+cycle for a skip, or of every cycle from there on for a removal. For a replacement, other audio takes the place of
+audio that is longer by the length in the table. Each has 8 places.
+
+| Length | Skips that signal nothing | Removals signalled a cycle later | Replacements signalled at once |
+| --- | --- | --- | --- |
+| 20 s | 8 of 8 | 8 of 8 | 8 of 8 |
+| 45 s | 8 of 8 | 8 of 8 | 8 of 8 |
+| 62 s | 8 of 8 | 8 of 8 | 8 of 8 |
+| 85 s | 8 of 8 | 8 of 8 | 8 of 8 |
 
 ## Replacements in real audio
 

@@ -29,6 +29,12 @@ pub struct TrackConfig {
     /// A shift of at most this much is a slip of playback and no change, in seconds. New audio
     /// that takes the place of old audio of about the same length is unmatched, and still signals.
     pub slip_tolerance: f64,
+    /// A lag that is shorter by at most this much can be a skip of playback, in seconds. It
+    /// signals once it has outlasted a cycle, which a skip never does.
+    pub max_skip_seconds: f64,
+    /// Audio around a skip that never played before is shorter than this, in seconds. It allows
+    /// for how coarsely the place is found.
+    pub max_unknown_seconds: f64,
     /// Points in a stretch before it can signal new content (D-04).
     pub min_unmatched_points: usize,
     /// Audio that differs for less than this between two runs at one lag is no change, in seconds.
@@ -50,6 +56,8 @@ impl Default for TrackConfig {
             outlier_points: 3,
             min_shift_seconds: 600.0,
             slip_tolerance: 5.0,
+            max_skip_seconds: 90.0,
+            max_unknown_seconds: 15.0,
             min_unmatched_points: 4,
             min_replaced_seconds: 30.0,
             min_lasting_points: 10,
@@ -229,6 +237,7 @@ pub fn detect_signals(
     period: f64,
     config: &TrackConfig,
 ) -> Vec<Signal> {
+    let own = own_lag(runs, period, config);
     let mut signals = Vec::new();
     let mut stable_until: Option<f64> = runs.first().map(|run| run.start);
     for run in runs {
@@ -245,11 +254,16 @@ pub fn detect_signals(
                 let delta = lag - period;
                 let lasted = run.end - run.start >= config.min_shift_seconds;
                 if lasted && delta.abs() > config.slip_tolerance {
-                    signals.push(Signal::LagShift {
-                        start: run.start,
+                    let start = match shortening(data, run, own, config) {
+                        Shortening::Undecided => None,
+                        Shortening::Held { since } => Some(since),
+                        Shortening::Other => Some(run.start),
+                    };
+                    signals.extend(start.map(|start| Signal::LagShift {
+                        start,
                         end: run.end,
                         delta,
-                    });
+                    }));
                 }
             }
             // Silence and outages are no evidence, so they do not count towards lost track.
@@ -268,13 +282,165 @@ pub fn detect_signals(
             end: last.end,
         });
     }
-    let own = own_lag(runs, period, config);
     signals.extend(
         unmatched_signals(data, runs, config)
             .into_iter()
-            .filter(|signal| !plays_at(data, signal, own, config)),
+            .filter(|signal| !plays_at(data, signal, own, config))
+            .filter(|signal| !returns_from_skip(data, signal, runs, own, config)),
     );
     signals
+}
+
+/// What a lag that is a little shorter than the period's own means.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Shortening {
+    /// Playback skipped, or a short video was removed. Until the place comes round again, the
+    /// audio is the same for both.
+    Undecided,
+    /// The place came round again and the lag held, so a video was removed.
+    Held {
+        /// When it was first left out.
+        since: f64,
+    },
+    /// Anything else, such as a lag that is far shorter, or new audio where it began.
+    Other,
+}
+
+/// Judges a lag that settled away from `own`.
+///
+/// A skip leaves out some seconds once. The next cycle plays them again, and the lag returns.
+fn shortening(data: &Prepared, run: &LagRun, own: f64, config: &TrackConfig) -> Shortening {
+    let Some(lag) = run.lag.filter(|lag| can_be_skip(*lag, own, config)) else {
+        return Shortening::Other;
+    };
+    let Some((before, after)) = where_lag_moved(data, run.start, own, lag, config) else {
+        return Shortening::Other;
+    };
+    if !plays_at_either(data, before..after + config.window, (own, lag), config) {
+        return Shortening::Other;
+    }
+    // One window over the place matches at neither lag, and one more shows which it is.
+    if run.end >= after + lag + 2.0 * config.window {
+        Shortening::Held { since: after }
+    } else {
+        Shortening::Undecided
+    }
+}
+
+fn can_be_skip(lag: f64, own: f64, config: &TrackConfig) -> bool {
+    let left_out = own - lag;
+    left_out > config.slip_tolerance && left_out <= config.max_skip_seconds
+}
+
+/// Goes back from `from`, where audio plays at `new`, to where it last played at `old`. Returns
+/// the last window at the old lag and the first one at the new lag.
+fn where_lag_moved(
+    data: &Prepared,
+    from: f64,
+    old: f64,
+    new: f64,
+    config: &TrackConfig,
+) -> Option<(f64, f64)> {
+    let mut correlator = Correlator::default();
+    let mut score =
+        |time: f64, lag: f64| correlation_at(&mut correlator, data, time, lag, config.window);
+    let mut after = from;
+    let mut time = from;
+    let mut before = None;
+    let mut agreeing = 0;
+    while time > data.time_of(0) + old {
+        time -= config.step;
+        let (Some(at_old), Some(at_new)) = (score(time, old), score(time, new)) else {
+            continue;
+        };
+        // Repeated material can match at both, and says nothing.
+        if at_new >= config.threshold {
+            (after, before, agreeing) = (time, None, 0);
+        } else if at_old >= config.threshold {
+            agreeing += 1;
+            let last = *before.get_or_insert(time);
+            // Flat music matches at the wrong lag by chance, though not for long.
+            if agreeing == config.min_unmatched_points {
+                return Some((last, after));
+            }
+        }
+    }
+    None
+}
+
+/// Whether everything in `range` is what played at one of two lags.
+///
+/// Whole windows would hide new audio that is shorter than they are, so each second is compared.
+fn plays_at_either(
+    data: &Prepared,
+    range: Range<f64>,
+    (first, second): (f64, f64),
+    config: &TrackConfig,
+) -> bool {
+    // Audio is known by what surrounds it, so more is compared than is asked about.
+    let around = 2.0 * config.window;
+    let from = (range.start - around).max(data.time_of(0) + first.max(second) + 1.0);
+    let range = from.min(range.start)..(range.end + around).min(data.end_time());
+    let mut correlator = Correlator::default();
+    let mut differing = |lag: f64, near: f64| {
+        let lag = lag_near(&mut correlator, data, near, lag, config);
+        let gain = level_gain(data, near, lag, config).unwrap_or(0.0);
+        stretches_that_differ(data, range.clone(), lag, &[gain])
+    };
+    let (at_first, at_second) = (
+        differing(first, range.start),
+        differing(second, range.end - config.window),
+    );
+    at_first.iter().all(|(from, to)| {
+        at_second
+            .iter()
+            .all(|(other, until)| to.min(*until) - from.max(*other) < config.max_unknown_seconds)
+    })
+}
+
+/// Measures `lag` again at one window. It drifts by some tenths of a second over a cycle, which
+/// is too much for comparing single seconds.
+fn lag_near(
+    correlator: &mut Correlator,
+    data: &Prepared,
+    time: f64,
+    lag: f64,
+    config: &TrackConfig,
+) -> f64 {
+    const STEPS: i32 = 10;
+    (-STEPS..=STEPS)
+        .map(|step| lag + f64::from(step) / data.rate)
+        .filter_map(|near| {
+            let score = correlation_at(correlator, data, time, near, config.window)?;
+            (score >= config.threshold).then_some((near, score))
+        })
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map_or(lag, |(near, _)| near)
+}
+
+/// How much louder a window is than what played `lag` seconds earlier.
+fn level_gain(data: &Prepared, time: f64, lag: f64, config: &TrackConfig) -> Option<f64> {
+    Some(data.mean(time, config.window)? - data.mean(time - lag, config.window)?)
+}
+
+/// Whether an unmatched signal is the audio that the cycle before skipped.
+///
+/// It last played two cycles earlier, and what follows it plays at the period's own lag again.
+fn returns_from_skip(
+    data: &Prepared,
+    signal: &Signal,
+    runs: &[LagRun],
+    own: f64,
+    config: &TrackConfig,
+) -> bool {
+    let Signal::Unmatched { start, end } = *signal else {
+        return false;
+    };
+    runs.iter()
+        .filter(|run| run.kind == RunKind::Lag && run.start <= start)
+        .filter_map(|run| run.lag)
+        .filter(|lag| can_be_skip(*lag, own, config))
+        .any(|lag| plays_at_either(data, start..end + config.window, (own + lag, own), config))
 }
 
 /// The lag of the longest run at the period, give or take a slip.
@@ -398,9 +564,8 @@ fn replaced_signals(
         return Vec::new();
     };
     // The volume can change at any time, and is no reason to signal.
-    let level =
-        |time: f64| Some(data.mean(time, config.window)? - data.mean(time - lag, config.window)?);
-    let gains = [before.end, after.start].map(|time| level(time).unwrap_or(0.0));
+    let gains =
+        [before.end, after.start].map(|time| level_gain(data, time, lag, config).unwrap_or(0.0));
     // The windows on either side match, but can hold some of the change. One more on each side
     // gives the audio there enough to be known by.
     let range = before.end - config.window..after.start + 2.0 * config.window;
