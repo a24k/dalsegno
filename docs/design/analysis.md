@@ -88,16 +88,23 @@ Evaluated after each tracking pass:
 
 | Signal | Condition | Meaning |
 | --- | --- | --- |
-| Lag shift | A run of at least 10 minutes settles at `P + Δ`, `Δ ≠ 0` | Net change of Δ. |
+| Lag shift | A run of at least 10 minutes settles at `P + Δ`, `Δ` over 5 s | Net change of Δ. |
 | Unmatched run | A stretch of at least 4 points after a lasting lag that is not the same audio at that lag, or at least 4 consecutive `NoMatch` points where no lag applies. `NoData` splits a stretch and never counts (D-04, D-05). | New content, including a net-zero replacement. |
 | Lost track | No stable run for 30 minutes | Widen the search until a run stabilises (D-01), and treat the interval as a transition (D-09). |
 
 A lasting lag holds for 10 points, longer than repeated material plays. Single points say little,
 as a window of flat music can match somewhere by chance, or match poorly where it should, so the
-stretch is judged as a whole, as in version comparison. An unmatched stretch that is the same audio one period earlier
-never signals either: a pass begins and ends anywhere, and next to repeated material that leaves too
-few points for the period's own lag to be the lasting one. Score drops alone never fire. After any signal, the old and new period comparison at 5 s
-steps narrows the start and end to within the window size (±30–60 s).
+stretch is judged as a whole, as in version comparison. An unmatched stretch that is the same audio one
+period earlier never signals either: a pass begins and ends anywhere, and next to repeated material that
+leaves too few points for the period's own lag to be the lasting one. Score drops alone never fire.
+
+A shift of up to 5 s is a slip of playback and no change: when nothing else signals, the period follows
+the new lag. A video that made way for one of nearly the same length moves the lag as little, so the
+stretch between the two lags still signals, unless it plays at the old lag up to some moment and at the
+new one from there.
+
+After any signal, the old and new period comparison at 5 s steps narrows the start and end to within the
+window size (±30–60 s).
 
 ## Change lifecycle
 

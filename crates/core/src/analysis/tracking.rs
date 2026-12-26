@@ -25,6 +25,9 @@ pub struct TrackConfig {
     pub outlier_points: usize,
     /// A lag run must last this long to count as a shift, in seconds.
     pub min_shift_seconds: f64,
+    /// A shift of at most this much is a slip of playback and no change, in seconds. New audio
+    /// that takes the place of old audio of about the same length is unmatched, and still signals.
+    pub slip_tolerance: f64,
     /// Points in a stretch before it can signal new content (D-04).
     pub min_unmatched_points: usize,
     /// A lag held for this many points can vouch for the audio around it. This must outlast
@@ -43,6 +46,7 @@ impl Default for TrackConfig {
             lag_tolerance: 1.0,
             outlier_points: 3,
             min_shift_seconds: 600.0,
+            slip_tolerance: 5.0,
             min_unmatched_points: 4,
             min_lasting_points: 10,
             lost_track_seconds: 1800.0,
@@ -236,7 +240,7 @@ pub fn detect_signals(
                 stable_until = Some(run.end);
                 let delta = lag - period;
                 let lasted = run.end - run.start >= config.min_shift_seconds;
-                if lasted && delta.abs() > config.lag_tolerance {
+                if lasted && delta.abs() > config.slip_tolerance {
                     signals.push(Signal::LagShift {
                         start: run.start,
                         end: run.end,
@@ -269,16 +273,16 @@ pub fn detect_signals(
     signals
 }
 
-/// The lag of the longest run at the period, which is known only to within the lag tolerance.
+/// The lag of the longest run at the period, give or take a slip.
 fn own_lag(runs: &[LagRun], period: f64, config: &TrackConfig) -> f64 {
     runs.iter()
         .filter_map(|run| Some((run.points, run.lag?)))
-        .filter(|(_, lag)| (lag - period).abs() <= config.lag_tolerance)
+        .filter(|(_, lag)| (lag - period).abs() <= config.slip_tolerance)
         .max_by_key(|(points, _)| *points)
         .map_or(period, |(_, lag)| lag)
 }
 
-/// Whether the audio of an unmatched signal is what played one period earlier.
+/// Whether the audio of an unmatched signal is what played `lag` seconds earlier.
 ///
 /// A pass begins and ends anywhere. Where that leaves too few points for the period's own lag to
 /// last, repeated material nearby can last longer, and its lag says nothing about other audio.
@@ -322,6 +326,11 @@ fn unmatched_signals(data: &Prepared, runs: &[LagRun], config: &TrackConfig) -> 
                 signals.extend(judged_signals(data, &runs[at + 1..end], &anchor, config));
                 at = end;
             }
+            (None, Some(end)) if is_slip(&runs[end], &anchor, config) => {
+                let gap = &runs[at + 1..end];
+                signals.extend(slip_signals(data, gap, &anchor, &runs[end], config));
+                at = end;
+            }
             // The lag moved on, so the audio before the new lag was never in the old cycle.
             (None, Some(end)) => {
                 signals.extend(raw_signals(&runs[at + 1..end], config));
@@ -334,6 +343,13 @@ fn unmatched_signals(data: &Prepared, runs: &[LagRun], config: &TrackConfig) -> 
         }
     }
     signals
+}
+
+/// Whether two lags are apart by no more than a slip of playback.
+fn is_slip(a: &LagRun, b: &LagRun, config: &TrackConfig) -> bool {
+    a.lag
+        .zip(b.lag)
+        .is_some_and(|(x, y)| (x - y).abs() <= config.slip_tolerance)
 }
 
 /// Judges each part of `runs` between stretches of no data, at the lag of `anchor`.
@@ -360,6 +376,47 @@ fn judged_signals(
                 Some(false) => differing_videos(data, first.start..last.end, seconds, lag, config),
                 None => raw_signals(part, config),
             }
+        })
+        .collect()
+}
+
+/// Judges `runs` between two lags that are a slip apart.
+///
+/// Playback slipped, or a video made way for one of nearly the same length. After a slip, the
+/// audio plays at the old lag up to some moment and at the new lag from there.
+fn slip_signals(
+    data: &Prepared,
+    runs: &[LagRun],
+    before: &LagRun,
+    after: &LagRun,
+    config: &TrackConfig,
+) -> Vec<Signal> {
+    let (Some(old), Some(new)) = (before.lag, after.lag) else {
+        return Vec::new();
+    };
+    // A window over the slip itself matches at neither lag, so more points than that must fail.
+    // The moved lag is evidence too, so this is fewer than new audio needs at a steady lag.
+    let slip_points = (config.window / config.step).ceil() as usize;
+    let plays = |from: f64, to: f64, lag: f64| {
+        to <= from || is_same_audio(data, from, data, from - lag, to - from) == Some(true)
+    };
+    runs.split(|run| run.kind == RunKind::NoData)
+        .flat_map(|part| {
+            let (Some(first), Some(last)) = (part.first(), part.last()) else {
+                return Vec::new();
+            };
+            let points = part.iter().map(|run| run.points).sum::<usize>();
+            let end = last.end + config.step;
+            let slipped = (0..=points)
+                .map(|point| (first.start + point as f64 * config.step).min(end))
+                .any(|moment| plays(first.start, moment, old) && plays(moment, end, new));
+            if points <= slip_points || slipped {
+                return Vec::new();
+            }
+            differing_videos(data, first.start..last.end, end - first.start, old, config)
+                .into_iter()
+                .filter(|signal| !plays_at(data, signal, new, config))
+                .collect()
         })
         .collect()
 }
