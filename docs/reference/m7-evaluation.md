@@ -38,28 +38,32 @@ Measured on 2026-12-26 at 0.6.2. The figures are in [m7-baseline.json](m7-baseli
 | unchanged noisy | – | 0 | –, – | 0, – | –, – | 4 of 12 | – | 0 | 0 |
 | slip | – | 0 | –, – | –, – | –, – | 12 of 12 | – | 12 | 0 |
 | slip back | – | 0 | –, – | –, – | –, – | 12 of 12 | – | 12 | 0 |
-| slip in flat | – | 12 | 0, – | 0, – | –, – | 4 of 12 | – | 12 | 0 |
+| slip in flat | – | 12 | 0, – | 0, – | –, – | 3 of 12 | – | 12 | 0 |
 | long slip | – | 0 | –, – | –, – | –, – | 0 of 12 | – | 12 | 0 |
 | insertion | 12 of 12 | 0 | 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
 | insertion louder | 12 of 12 | 0 | 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
-| insertion noisy | 12 of 12 | 0 | 0.995, 0.995 | 0, – | 1, 1 | 4 of 12 | 12 of 12 | 0 | 0 |
+| insertion noisy | 12 of 12 | 0 | 0.995, 0.995 | 0, – | 1, 1 | 3 of 12 | 12 of 12 | 0 | 0 |
 | insertion of three | 12 of 12 | 0 | 0.998, 0.998 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
 | repeated insertion | 36 of 36 | 0 | 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
-| copied video | 12 of 12 | 0 | 0.995, 0.995 | –, – | 1, 1.2 | 12 of 12 | 12 of 12 | 0 | 0 |
+| copied video | 4 of 12 | 2 | 0.045, 0.442 | 0, – | 1, 1 | 4 of 12 | 12 of 12 | 0 | 0 |
 | replacement | 12 of 12 | 0 | 0.995, 0.995 | 0.998, 0.998 | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
-| equal length 60 | 6 of 12 | 0 | 0.617, 0.499 | 0.617, 0.499 | 18.6, 40.2 | 12 of 12 | 2 of 12 | 0 | 0 |
-| equal length 90 | 8 of 12 | 0 | 0.735, 0.662 | 0.735, 0.662 | 16.4, 34.5 | 12 of 12 | 6 of 12 | 0 | 0 |
-| equal length video | 8 of 12 | 0 | 0.99, 0.686 | 0.99, 0.686 | 1, 1 | 12 of 12 | 10 of 12 | 0 | 0 |
-| shrinkage | – | 0 | –, – | 0.96, 0.96 | –, – | 12 of 12 | 12 of 12 | 0 | 0 |
+| equal length 60 | 4 of 12 | 0 | 0.519, 0.333 | 0.519, 0.333 | 27.8, 40.2 | 12 of 12 | 2 of 12 | 0 | 0 |
+| equal length 90 | 6 of 12 | 0 | 0.677, 0.498 | 0.677, 0.498 | 21.6, 34.5 | 12 of 12 | 6 of 12 | 0 | 0 |
+| equal length video | 3 of 12 | 0 | 0.989, 0.235 | 0.989, 0.235 | 1, 1 | 12 of 12 | 10 of 12 | 0 | 0 |
+| shrinkage | – | 0 | –, – | 0.953, 0.953 | –, – | 12 of 12 | 12 of 12 | 0 | 0 |
 
 What stands out:
 
 - Every slip raises a signal. In a flat, noisy video the comparison also calls the audio around it new,
   as in #91. Elsewhere it does not.
+- Equal-length replacements are often missed: only 3 of 12 whole videos are found, though tracking
+  signals 10. A second play of a video that the cycle already has is found in 4 of 12.
+- Part of that comes from reading past the old cycle. The new version plays right after it in the same
+  recording, so its new audio can match itself. With the old cycle placed further back, 8 whole videos and
+  all 12 copies are found.
 - Noise makes deletions appear in cycles that lost nothing, and fails the self-checks.
-- Equal-length replacements are the ones missed, and the shorter the more. All other additions are found.
-- A minute or more of edge error never occurs, and the 1 s that remains elsewhere is the silence after a
-  video, where either side is right.
+- All other additions are found, with edges within 1 s, which is the silence after a video, where either
+  side is right.
 
 ## Not covered
 

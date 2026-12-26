@@ -11,7 +11,8 @@ use dalsegno_core::analysis::{
 const OLD_PLAYS: usize = 2;
 /// Period estimation looks three hours back and needs a period before that.
 const NEW_PLAYS: usize = 4;
-/// The old cycle ends this long before the change, as in the service.
+/// The old cycle ends this long before the first signal, as in the service. The new version plays
+/// right after it in the same recording, so a comparison that reads on finds the new audio there.
 const OLD_CYCLE_CLEARANCE: f64 = 660.0;
 /// A signal this close to a change belongs to it, as its edges are good to a window either side.
 const SIGNAL_REACH: f64 = 120.0;
@@ -62,14 +63,19 @@ pub fn run(case: &Case, seed: u64) -> Outcome {
     let period = estimated.unwrap_or(new_period);
     let config = DiffConfig::default();
     let start = data.end_time() - period - config.window;
+    let signals = signals(&data, old_period, change..change + new_period);
+    let detected = raised(&signals)
+        .iter()
+        .map(|(start, _)| *start)
+        .min_by(f64::total_cmp)
+        .unwrap_or(change);
     let versions = [VersionCycle {
         id: 1,
         data: &data,
-        start: change - old_period - OLD_CYCLE_CLEARANCE,
+        start: detected - old_period - OLD_CYCLE_CLEARANCE,
         period: old_period,
     }];
     let diff = compare(&data, start, period, &versions, &[], &config);
-    let signals = signals(&data, old_period, change..change + new_period);
     let place =
         |stretches: &[Stretch]| occurrences(stretches, change, new_period, start..start + period);
     let outcome = judge(&diff, &place(&case.added), &case.removed, old_period);
@@ -209,19 +215,23 @@ fn judge(diff: &Diff, added: &[Stretch], removed: &[Stretch], old_period: f64) -
     }
 }
 
-/// Returns whether a change was signalled, and the number of signals that belong to none.
-///
-/// A lost track only widens the search, so it is no signal here, as in the service.
-fn judge_signals(signals: &[Signal], case: &Case, change: f64) -> (Option<bool>, usize) {
+/// Where signals lie. A lost track only widens the search, so it is no signal here, as in the
+/// service.
+fn raised(signals: &[Signal]) -> Vec<Stretch> {
     let window = TrackConfig::default().window;
-    let raised: Vec<Stretch> = signals
+    signals
         .iter()
         .filter_map(|signal| match signal {
             Signal::LagShift { start, .. } => Some((*start, *start)),
             Signal::Unmatched { start, end } => Some((*start, *end + window)),
             Signal::LostTrack { .. } => None,
         })
-        .collect();
+        .collect()
+}
+
+/// Returns whether a change was signalled, and the number of signals that belong to none.
+fn judge_signals(signals: &[Signal], case: &Case, change: f64) -> (Option<bool>, usize) {
+    let raised = raised(signals);
     let near = |signal: &Stretch| {
         case.changed_at.iter().any(|(start, end)| {
             signal.0 <= change + end + SIGNAL_REACH && signal.1 >= change + start - SIGNAL_REACH
