@@ -32,8 +32,6 @@ to `127.0.0.1:8737`, or to `DALSEGNO_API`. A debug build reads `web/dist` from d
 
 ## Checks
 
-`rust-toolchain.toml` names the Rust version, so a new lint arrives with the update that brings it.
-
 The same as CI:
 
 ```sh
@@ -59,6 +57,8 @@ npm run e2e
 `dalsegno-e2e-seed` fills with a synthetic stream, with a temporary library and a fake Plex, for
 the flows that end in an export. Both need ffmpeg; `npx playwright install chromium` fetches the
 browser once.
+
+`rust-toolchain.toml` names the Rust version, so a new lint arrives with the update that brings it.
 
 Run them one at a time and stop at the first failure. Never chain checks with commit, push and PR
 in one command, so a failure cannot slip through to a PR.
