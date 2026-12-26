@@ -6,8 +6,8 @@ use dalsegno_store::status::RegionStatus;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-/// The old cycle ends this long before a change, as comparison searches 10 minutes past a
-/// cycle's ends and must not find the new audio there. It loops, so any whole cycle will do.
+/// The old cycle ends this long before a change, as the first signal of an addition can come after
+/// it began, and the old cycle must not hold new audio. It loops, so any whole cycle will do.
 const OLD_CYCLE_CLEARANCE_SECONDS: f64 = 660.0;
 
 /// Where the old version's cycle starts for a change, in stream time.

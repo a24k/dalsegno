@@ -419,7 +419,8 @@ fn match_windows(
         .collect()
 }
 
-/// Searches one cycle, extended 10 minutes either side because the comparison spans the seam.
+/// Searches one cycle, extended by a window either side for the windows that span its seam. What
+/// lies further on may be another version.
 fn best_in_version(
     correlator: &mut Correlator,
     current: &Prepared,
@@ -429,11 +430,10 @@ fn best_in_version(
     cycle: &VersionCycle<'_>,
     config: &DiffConfig,
 ) -> Option<(f64, f64)> {
-    const MARGIN: f64 = 600.0;
     let data = cycle.data;
-    let first = data.index_of((cycle.start - MARGIN).max(data.start_time))?;
+    let first = data.index_of((cycle.start - config.window).max(data.start_time))?;
     let last = data
-        .index_of(cycle.start + cycle.period + MARGIN)?
+        .index_of(cycle.start + cycle.period + config.window)?
         .min(data.len().checked_sub(length)?);
     if first > last {
         return None;
