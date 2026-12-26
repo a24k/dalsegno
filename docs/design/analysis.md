@@ -198,3 +198,6 @@ equal-length replacement, and period shrinkage. Output is a stored report of bou
 error and precision/recall per commit of interest. Replacements proceed in this order:
 segment alignment by offset voting, known-material masking with full-history matching,
 richer features, sub-second boundaries. Each must improve the report.
+
+`crates/evaluation` is the harness, and [M7 evaluation](../reference/m7-evaluation.md) holds the
+baseline and says how to run it.

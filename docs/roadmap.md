@@ -94,7 +94,8 @@ Results are in [reference/m6-verification.md](reference/m6-verification.md).
 
 Evaluation harness first, recording baseline scores. Then, in order: segment alignment,
 known-material masking and full-history matching, richer features, sub-second boundaries.
-May run alongside M5 and M6 after M3.
+May run alongside M5 and M6 after M3. The baseline is in
+[reference/m7-evaluation.md](reference/m7-evaluation.md).
 
 **Exit:** each replacement beats the recorded baseline, and defaults come from evaluation.
 
