@@ -32,7 +32,8 @@ to `127.0.0.1:8737`, or to `DALSEGNO_API`. A debug build reads `web/dist` from d
 
 ## Checks
 
-The same as CI:
+The same as CI, which runs only the jobs a pull request's changes need, and runs the tests once,
+under `cargo llvm-cov`:
 
 ```sh
 cargo fmt --all --check
