@@ -89,12 +89,13 @@ Evaluated after each tracking pass:
 | Signal | Condition | Meaning |
 | --- | --- | --- |
 | Lag shift | A run of at least 10 minutes settles at `P + Δ`, `Δ` over 5 s | Net change of Δ. |
-| Unmatched run | A stretch of at least 4 points after a lasting lag that is not the same audio at that lag, or at least 4 consecutive `NoMatch` points where no lag applies. `NoData` splits a stretch and never counts (D-04, D-05). | New content, including a net-zero replacement. |
+| Unmatched run | At least 30 seconds between two runs at one lasting lag that are not the same audio at that lag, a stretch of at least 4 points after a lasting lag that is not, or at least 4 consecutive `NoMatch` points where no lag applies. `NoData` splits a stretch and never counts (D-04, D-05). | New content, including a net-zero replacement. |
 | Lost track | No stable run for 30 minutes | Widen the search until a run stabilises (D-01), and treat the interval as a transition (D-09). |
 
 A lasting lag holds for 10 points, longer than repeated material plays. Single points say little,
-as a window of flat music can match somewhere by chance, or match poorly where it should, so the
-stretch is judged as a whole, as in version comparison. An unmatched stretch that is the same audio one
+as a window of flat music can match somewhere by chance, or match poorly where it should. Where the same
+lag lasts again, each second between is compared at that lag, as in version comparison, which finds changes
+shorter than a window. Until then the stretch is judged as a whole. An unmatched stretch that is the same audio one
 period earlier never signals either: a pass begins and ends anywhere, and next to repeated material that
 leaves too few points for the period's own lag to be the lasting one. Score drops alone never fire.
 

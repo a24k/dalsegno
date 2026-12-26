@@ -1,5 +1,6 @@
 //! Following the lag over time, and turning it into change signals (D-01, D-04, D-05).
 
+use super::diff::stretches_that_differ;
 use super::ncc::{Correlator, MIN_REFERENCE_DEVIATION, Match, search};
 use super::same_audio::is_same_audio;
 use super::series::Prepared;
@@ -30,6 +31,8 @@ pub struct TrackConfig {
     pub slip_tolerance: f64,
     /// Points in a stretch before it can signal new content (D-04).
     pub min_unmatched_points: usize,
+    /// Audio that differs for less than this between two runs at one lag is no change, in seconds.
+    pub min_replaced_seconds: f64,
     /// A lag held for this many points can vouch for the audio around it. This must outlast
     /// repeated material, which matches its other occurrences for as long as it plays.
     pub min_lasting_points: usize,
@@ -48,6 +51,7 @@ impl Default for TrackConfig {
             min_shift_seconds: 600.0,
             slip_tolerance: 5.0,
             min_unmatched_points: 4,
+            min_replaced_seconds: 30.0,
             min_lasting_points: 10,
             lost_track_seconds: 1800.0,
         }
@@ -323,7 +327,7 @@ fn unmatched_signals(data: &Prepared, runs: &[LagRun], config: &TrackConfig) -> 
         let next = (at + 1..runs.len()).find(|index| lasting(&runs[*index]));
         match (again, next) {
             (Some(end), _) => {
-                signals.extend(judged_signals(data, &runs[at + 1..end], &anchor, config));
+                signals.extend(replaced_signals(data, &anchor, &runs[end], config));
                 at = end;
             }
             (None, Some(end)) if is_slip(&runs[end], &anchor, config) => {
@@ -376,6 +380,37 @@ fn judged_signals(
                 Some(false) => differing_videos(data, first.start..last.end, seconds, lag, config),
                 None => raw_signals(part, config),
             }
+        })
+        .collect()
+}
+
+/// Signals audio that was replaced between two runs at one lag.
+///
+/// The lag holds on both sides, so the audio between is known to belong there, and each second of
+/// it can be compared. That sees changes far shorter than a window.
+fn replaced_signals(
+    data: &Prepared,
+    before: &LagRun,
+    after: &LagRun,
+    config: &TrackConfig,
+) -> Vec<Signal> {
+    let Some(lag) = after.lag else {
+        return Vec::new();
+    };
+    // The volume can change at any time, and is no reason to signal.
+    let level =
+        |time: f64| Some(data.mean(time, config.window)? - data.mean(time - lag, config.window)?);
+    let gains = [before.end, after.start].map(|time| level(time).unwrap_or(0.0));
+    // The windows on either side match, but can hold some of the change. One more on each side
+    // gives the audio there enough to be known by.
+    let range = before.end - config.window..after.start + 2.0 * config.window;
+    stretches_that_differ(data, range, lag, &gains)
+        .into_iter()
+        .filter(|(start, end)| end - start >= config.min_replaced_seconds)
+        // A signal ends at its last point, which is the start of a window.
+        .map(|(start, end)| Signal::Unmatched {
+            start,
+            end: (end - config.window).max(start),
         })
         .collect()
 }

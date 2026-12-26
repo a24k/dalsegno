@@ -114,6 +114,13 @@ impl Prepared {
         (mean, (energy - mean * mean).max(0.0).sqrt())
     }
 
+    /// Returns the mean of `seconds` from a stream time, when that much is measured.
+    pub(crate) fn mean(&self, time: f64, seconds: f64) -> Option<f64> {
+        let (start, length) = (self.index_of(time)?, self.samples(seconds));
+        self.has_data(start, length)
+            .then(|| self.stats(start, length).0)
+    }
+
     /// Returns whether a window has enough measured samples to score.
     pub(crate) fn has_data(&self, start: usize, length: usize) -> bool {
         let Some(end_count) = self.invalid.get(start + length) else {

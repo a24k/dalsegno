@@ -139,10 +139,13 @@ fn flat_music_that_matches_poorly_is_not_new() {
 #[test]
 fn a_replaced_video_signals_only_that_video() {
     let gap = vec![0.0; 20];
+    // Recordings of flat audio correlate at about 0.7.
     let flat = |seed: u64| -> Vec<f32> {
-        content(seed, 600.0)
+        let shared = content(58 + seed % 2, 600.0);
+        shared
             .iter()
-            .map(|value| 9.0 + (value - 8.0) * 0.25)
+            .zip(content(seed, 600.0))
+            .map(|(value, noise)| 9.0 + (value - 8.0) * 0.25 + (noise - 8.0) * 0.16)
             .collect()
     };
     let song = content(20, 200.0);
@@ -186,6 +189,41 @@ fn a_replaced_video_signals_only_that_video() {
         (end + config.window - (song_start + 200.0)).abs() < 5.0,
         "{end}"
     );
+}
+
+#[test]
+fn a_replacement_as_short_as_a_window_is_placed() {
+    let cycle = content(60, P);
+    let later = [&cycle[..12_000], &content(61, 60.0), &cycle[12_600..]].concat();
+
+    let (runs, signals) = signals_of(&prepared(&[&cycle[..], &later].concat()), P);
+
+    let [Signal::Unmatched { start, end }] = signals[..] else {
+        panic!("{signals:?} {runs:?}");
+    };
+    assert!((start - (P + 1_200.0)).abs() < 5.0, "{start}");
+    assert!((end - start).abs() < 5.0, "{start}..{end}");
+}
+
+#[test]
+fn a_few_seconds_that_differ_signal_nothing() {
+    let cycle = content(62, P);
+    let later = [&cycle[..12_000], &content(63, 20.0), &cycle[12_200..]].concat();
+
+    let (runs, signals) = signals_of(&prepared(&[&cycle[..], &later].concat()), P);
+
+    assert_eq!(signals, [], "{runs:?}");
+}
+
+#[test]
+fn a_change_of_volume_signals_nothing() {
+    let cycle = content(64, P);
+    let louder = cycle[12_000..].iter().map(|value| value + 0.35);
+    let later: Vec<f32> = cycle[..12_000].iter().copied().chain(louder).collect();
+
+    let (runs, signals) = signals_of(&prepared(&[&cycle[..], &later].concat()), P);
+
+    assert_eq!(signals, [], "{runs:?}");
 }
 
 #[test]
@@ -397,7 +435,7 @@ fn narrowing_brackets_an_insertion() {
 }
 
 #[test]
-fn a_stretch_with_no_video_standing_out_ends_at_its_last_point() {
+fn a_signal_ends_a_window_before_the_new_audio_does() {
     let cycle = content(24, 2000.0);
     let replacement = content(25, 300.0);
     let new = [&cycle[..10_000], &replacement, &cycle[13_000..]].concat();
@@ -411,18 +449,13 @@ fn a_stretch_with_no_video_standing_out_ends_at_its_last_point() {
         false,
     );
     let runs = summarise(&points, &config);
-    let last_unmatched = runs
-        .iter()
-        .filter(|run| run.kind != RunKind::Lag)
-        .map(|run| run.end)
-        .fold(f64::MIN, f64::max);
 
     let signals = detect_signals(&data, &runs, 2000.0, &config);
 
     let [Signal::Unmatched { end, .. }] = signals[..] else {
         panic!("{signals:?}");
     };
-    assert_eq!(end, last_unmatched);
+    assert!((end - (3_300.0 - config.window)).abs() < 3.0, "{end}");
 }
 
 /// A cycle whose stretch at 1,200 s also plays 700 s later, where it matches better one cycle on.

@@ -311,12 +311,11 @@ fn replacement_trial(seconds: f64) -> (usize, usize, usize) {
 }
 
 /// (seconds, share found at least) for a replacement with audio the previous version lacks.
-/// Below 90 s a replacement increasingly disappears into its surroundings.
 const NEW_AUDIO_DETECTION: [(f64, f64); 6] = [
-    (45.0, 0.0),
-    (60.0, 0.0),
-    (90.0, 0.85),
-    (120.0, 0.9),
+    (45.0, 0.95),
+    (60.0, 0.95),
+    (90.0, 0.95),
+    (120.0, 0.95),
     (150.0, 0.95),
     (211.0, 0.95),
 ];
@@ -428,7 +427,13 @@ fn replaced_videos_are_reported_with_their_own_edges() {
 }
 
 /// (seconds, share found at least) for the same trials through tracking.
-const TRACKING_DETECTION: [(f64, f64); 3] = [(120.0, 0.85), (211.0, 0.95), (400.0, 0.95)];
+const TRACKING_DETECTION: [(f64, f64); 5] = [
+    (45.0, 0.95),
+    (60.0, 0.95),
+    (120.0, 0.95),
+    (211.0, 0.95),
+    (400.0, 0.95),
+];
 /// A signal runs about a window past each edge, which is half of a 120-second replacement.
 const MAX_OUTSIDE_SHARE: f64 = 0.6;
 

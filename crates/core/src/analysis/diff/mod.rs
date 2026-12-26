@@ -394,6 +394,37 @@ fn match_windows(
         .collect()
 }
 
+/// Returns the stretches of `range` that are not what played `lag` seconds earlier in the same
+/// recording. A volume that differed by one of `gains` is no difference.
+pub(super) fn stretches_that_differ(
+    data: &Prepared,
+    range: std::ops::Range<f64>,
+    lag: f64,
+    gains: &[f64],
+) -> Vec<(f64, f64)> {
+    let period = range.end - range.start;
+    let alignment = Alignment {
+        current: data,
+        start: range.start,
+        period,
+        versions: &[VersionCycle {
+            id: 0,
+            data,
+            // A little wider, so that rounding cannot wrap its first moment to its end.
+            start: range.start - lag - 1.0,
+            period: period + 2.0,
+        }],
+        shift_tolerance: 0.0,
+        min_seconds: 0.0,
+    };
+    alignment
+        .segments_at(lag, gains)
+        .iter()
+        .filter(|segment| segment.state == State::Unmatched)
+        .map(|segment| (segment.start, segment.end))
+        .collect()
+}
+
 /// Searches one cycle, extended by a window either side for the windows that span its seam. What
 /// lies further on may be another version.
 fn best_in_version(
