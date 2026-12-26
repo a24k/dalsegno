@@ -26,7 +26,7 @@ const NUDGES: [f64; 11] = [0.0, -0.1, 0.1, -0.2, 0.2, -0.3, 0.3, -0.4, 0.4, -0.5
 /// Returns the correlation and mean absolute difference of `seconds` of audio.
 ///
 /// Two stretches both too flat to correlate score 1, as they are no evidence against.
-pub(super) fn compare_audio(
+fn compare_audio(
     current: &Prepared,
     time: f64,
     earlier: &Prepared,

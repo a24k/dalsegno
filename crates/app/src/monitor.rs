@@ -1121,7 +1121,7 @@ mod tests {
         let mut weak = cycle.clone();
         let added = noise(27, 1_600);
         for (value, other) in weak[PERIOD - 1_600..].iter_mut().zip(&added) {
-            *value += (other - 8.0) * 0.35;
+            *value += (other - 8.0) * 0.27;
         }
         fixture.store(&[&cycle[..], &cycle, &cycle].concat());
         fixture.pass();
@@ -1137,6 +1137,12 @@ mod tests {
         let closed = fixture.pass();
 
         assert_eq!(closed.dismissed, Some(opened), "{closed:?}");
+    }
+
+    #[test]
+    fn a_recorded_period_gives_way_only_to_one_close_by() {
+        assert_eq!(corrected_period(2_998.0, 3_000.0), 3_000.0);
+        assert_eq!(corrected_period(2_900.0, 3_000.0), 2_900.0);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # Analysis
 
-Algorithms in `core`, all pure functions over in-memory series. The baseline is the
+Algorithms in `core`, all pure functions over in-memory series. They read the
 10 Hz envelope. Milestone 7 replaces `diff` and `refine`, behind the same interfaces.
 
 ## Feature pipeline
@@ -146,37 +146,31 @@ its outbox row, so a crash can neither lose nor duplicate an alert (D-25).
 
 ## Version comparison
 
-Baseline, from measured-facts section 4.5:
+The segment alignment of measured-facts section 4.7 (1):
 
 1. Cut the current cycle into 60-second windows at 30-second steps.
-2. Search each in every stored version's cycle, extended by one window either side for the seam.
-   Later steps stay inside it too: a position past its end is read one period back.
+2. Search each in the previous version's cycle, extended by one window either side for the seam,
+   and in each older one while it has no match.
    The period is the one tracking follows, when the version's own is within 5 s of it: a version
    measured across a skip keeps a period that is off by the skip.
-3. Per window, record best version, position and score.
-4. Convert to `shift = t_new − t_old`, and detect where shift changes. A shift held for under
-   5 minutes is a brief flip, because repeated material matches its other occurrences for as
-   long as it plays.
-   What lies before the first lasting region and after the last one is judged as a whole at that
-   region's shift, as a cycle is a loop cut somewhere and its ends have a neighbour on one side only.
-   Silence or a gap between equal shifts is bridged. Any other gap between two lasting regions
-   of one shift is judged as a whole at that shift, or at the shift of the region after it, as
-   equal shifts can differ by the shift tolerance. Each is tried within 0.5 s, because bins of
-   two versions differ in phase and a period measures a few tenths off: correlation of at least 0.3 and mean absolute difference of at most 0.35
-   mean the same audio, provided no 120-second piece differs by more than 0.7, which keeps a
-   short replacement from hiding in a long gap. This is one comparison, so it can be far weaker than a search over a
-   cycle, and flat, loud music needs it, as its correlation collapses while its level stays
-   close. Otherwise the gap is a replacement, which keeps the shift. Replacements of 90 s and
-   longer are mostly found, as [the verification](../reference/m3-verification.md#replacements)
-   measures.
-5. Move region edges to about 3 s, by walking outwards from inside the region at a fixed shift
-   with a 5-second window. A 60-second window straddling an edge matches nothing, or matches past
-   the true edge. The ends of the cycle are where the loop was cut and no edges, so they
-   never move inwards.
-6. Split each new region at the silences between videos, where audio stops, and judge each video
-   alone. Between equal shifts a video that is the same audio goes back to existing; between
-   different shifts this runs in from each end, as the change lies between them. When no video
-   stands out the region stays whole. Edges of what stays new then move to a silence within 40 s.
+3. Every match votes for a `shift = t_new − t_old`, and for the difference of level there, as the
+   volume can change. The shifts and levels with at least 3 votes are the candidates. This step
+   only says which shifts occur, not where.
+4. For each second of the cycle, compare the 5 seconds around it at every candidate, within 0.5 s, because
+   bins of two versions differ in phase and a period measures a few tenths off. The evidence
+   that both are the same audio is their mean absolute difference, on its own and relative to what
+   unrelated audio of the same spread would show. The second part tells flat, loud music apart,
+   whose level stays close to any other. Its weights are fitted on recorded audio
+   ([M7 evaluation](../reference/m7-evaluation.md#evidence)). Two silences are the same audio.
+5. Find the path with the most evidence through the candidates, "matched nowhere" and "no data",
+   less a cost for every switch (Viterbi). The cost keeps anything shorter than about 15 seconds
+   with the audio around it. Evidence for a match is held to a low limit, so repeated material that matches
+   another of its plays a little better stays with the shift around it.
+   A shift held for under 5 minutes in all is dropped and the path found again, because repeated
+   material that replaces something matches its other plays for as long as it lasts.
+   Shifts within 3 s are one region.
+6. Move each edge to the middle of a silence within 5 s, where videos change. Elsewhere edges are
+   good to about 2 s.
 7. Keep the heaviest chain of existing regions that follows the old order without overlapping.
    The rest are copies, such as repeated material placed in front of an addition, and count
    as inserted. Shift changes are taken along this chain.
@@ -191,10 +185,14 @@ Baseline, from measured-facts section 4.5:
 | deleted | Region of the previous version with no counterpart. |
 | no data | Silence or a recording gap between different shifts. Never counted as inserted (D-05). |
 
+A deletion is reported from 20 s on, or from 60 s when nothing was inserted. A skip of playback looks just
+like a short deletion, so one is left to the checks, which then fail and have the next cycle decide.
+
 The silences inside new regions are reported as video boundaries, as one region can join several
 videos (FR-N13, D-31). Silences within 5 s of a region's edge belong to the edge.
 
-The window search is rayon-parallel, using one FFT plan per thread.
+The window search and the comparison of each candidate are rayon-parallel, the search with one FFT
+plan per thread.
 
 ## Self-checks
 
@@ -209,7 +207,7 @@ pub struct SelfCheck { name: String, expected: f64, actual: f64, tolerance: f64,
   the other two this does not rest on region lengths. It does not find changes (D-30).
 
 Tolerance starts at 5 s (the known example is off by 1 s). Lengths depend on region edges, each
-good to about 3 s, so the second check allows at least 3 s per edge. A failure delays confirmation
+good to about 2 s, so the second check allows at least 3 s per edge. A failure delays confirmation
 ([above](#change-lifecycle)) and then asks for human review. It never blocks the workflow.
 
 The second check is weaker than it looks. Regions divide each cycle without gaps, so it mostly

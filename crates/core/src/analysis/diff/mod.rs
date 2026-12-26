@@ -1,17 +1,17 @@
 //! Comparing a cycle against stored versions, and checking the answer (FR-N5, FR-N8).
 //!
-//! The baseline. Milestone 7 replaces it behind this interface.
+//! A search finds the shifts at which the versions play, [`align`] cuts the cycle into stretches
+//! at them, and what is left is new.
 
 use super::ncc::{Correlator, MIN_REFERENCE_DEVIATION};
 use super::period::clusters;
 use super::series::Prepared;
 use super::videos::{nearest_silence, silence_centres};
-use edges::{EdgeComparison, refine_edges};
+use align::{Alignment, Segment, State};
 use rayon::prelude::*;
 use serde::Serialize;
 
-mod edges;
-mod reclaim;
+mod align;
 
 /// A silence this close to the edge of a region belongs to the edge, in seconds.
 const EDGE_MARGIN: f64 = 5.0;
@@ -34,21 +34,20 @@ pub struct DiffConfig {
     pub threshold: f32,
     /// Shifts within this many seconds belong to one region.
     pub shift_tolerance: f64,
-    /// A shift held for fewer windows is a brief flip. This must outlast repeated material,
-    /// which matches its other occurrences for as long as it plays.
-    pub min_windows: usize,
+    /// A shift held for less than this in all is a chance match, in seconds. This must outlast
+    /// repeated material, which matches its other occurrences for as long as it plays.
+    pub min_shift_seconds: f64,
     /// How far a self-check may be off, in seconds.
     pub check_tolerance: f64,
     /// A stretch of the old cycle shorter than this is not reported as deleted, in seconds.
     pub min_deleted_seconds: f64,
+    /// The same when nothing was inserted, in seconds. A skip of playback looks just like a short
+    /// deletion, so one is left to the checks, which then fail and have the next cycle decide.
+    pub min_deleted_alone_seconds: f64,
     /// How far one moved edge can be off, in seconds. Lengths inherit this per edge.
     pub edge_tolerance: f64,
-    /// Window for moving a region's edges, in seconds.
-    pub edge_window: f64,
-    /// Score that keeps an edge moving.
-    pub edge_threshold: f64,
-    /// A gap between matched regions shorter than this is an edge artefact, in seconds.
-    pub min_region_seconds: f64,
+    /// How far an edge moves to the silence between two videos, in seconds.
+    pub edge_reach: f64,
 }
 
 impl Default for DiffConfig {
@@ -58,13 +57,12 @@ impl Default for DiffConfig {
             step: 30.0,
             threshold: 0.7,
             shift_tolerance: 3.0,
-            min_windows: 10,
+            min_shift_seconds: 300.0,
             check_tolerance: 5.0,
-            min_deleted_seconds: 60.0,
+            min_deleted_seconds: 20.0,
+            min_deleted_alone_seconds: 60.0,
             edge_tolerance: 3.0,
-            edge_window: 5.0,
-            edge_threshold: 0.8,
-            min_region_seconds: 20.0,
+            edge_reach: 5.0,
         }
     }
 }
@@ -158,27 +156,13 @@ pub struct Diff {
     pub checks: Vec<SelfCheck>,
 }
 
+/// Where one window of the cycle matched.
 #[derive(Debug, Clone, Copy)]
 struct Found {
     version: usize,
     shift: f64,
-    position: f64,
-    offset: f64,
-}
-
-/// What one window found. No data is not a mismatch (D-05).
-#[derive(Debug, Clone, Copy)]
-enum Window {
-    NoData,
-    NoMatch,
-    Found(Found),
-}
-
-#[derive(Debug, Clone, Copy)]
-struct Span {
-    window: Window,
-    first: usize,
-    last: usize,
+    /// How much higher the level of the cycle is there.
+    gain: f64,
 }
 
 /// Compares the cycle of `period` seconds at `start` in `current` against `versions`, the
@@ -191,27 +175,21 @@ pub fn compare(
     known: &[KnownClip],
     config: &DiffConfig,
 ) -> Diff {
-    let found = match_windows(current, start, period, versions, config);
-    let grouped = group(&found, versions, config);
-    let bridge = Bridge {
+    let votes = match_windows(current, start, period, versions, config);
+    let alignment = Alignment {
         current,
-        versions,
         start,
-        config,
+        period,
+        versions,
+        shift_tolerance: config.shift_tolerance,
+        min_seconds: config.min_shift_seconds,
     };
-    let spans = consolidate(grouped, &bridge);
-    let centre = |index: usize| start + index as f64 * config.step + config.window / 2.0;
-    let edge = |span: &Span| {
-        (
-            centre(span.first) - config.step / 2.0,
-            centre(span.last) + config.step / 2.0,
-        )
-    };
-    let classified: Vec<Region> = spans
+    let classified: Vec<Region> = alignment
+        .segments(&votes)
         .iter()
-        .map(|span| classify(span, edge(span), versions, known))
+        .map(|segment| classify(segment, versions, known))
         .collect();
-    let refined = refine_edges(&classified, &spans, current, versions, config);
+    let refined = snap_edges(&classified, current, config);
     let regions = mark_moved(&refined, versions);
     let shift_changes = shift_changes(&regions, versions);
     let deleted = deleted_regions(&regions, versions, config);
@@ -382,40 +360,37 @@ fn check(name: &str, expected: f64, actual: f64, tolerance: f64) -> SelfCheck {
     }
 }
 
+/// Finds the best match of each window, in the latest version that has one.
 fn match_windows(
     current: &Prepared,
     start: f64,
     period: f64,
     versions: &[VersionCycle<'_>],
     config: &DiffConfig,
-) -> Vec<Window> {
+) -> Vec<Found> {
     let length = current.samples(config.window);
     let count = (period / config.step).floor() as usize;
     (0..count)
         .into_par_iter()
         .map_init(Correlator::default, |correlator, index| {
             let time = start + index as f64 * config.step;
-            let Some(at) = current.index_of(time) else {
-                return Window::NoData;
-            };
-            if at + length > current.len()
-                || !current.has_data(at, length)
+            let at = current.index_of(time)?;
+            if !current.has_data(at, length)
                 || current.stats(at, length).1 < MIN_REFERENCE_DEVIATION
             {
-                return Window::NoData;
+                return None;
             }
-            let found = versions.iter().enumerate().find_map(|(version, cycle)| {
-                best_in_version(correlator, current, at, length, time, cycle, config).map(
-                    |(position, shift)| Found {
-                        version,
-                        shift,
-                        position,
-                        offset: time - position,
-                    },
-                )
-            });
-            found.map_or(Window::NoMatch, Window::Found)
+            versions.iter().enumerate().find_map(|(version, cycle)| {
+                let (shift, gain) =
+                    best_in_version(correlator, current, at, length, time, cycle, config)?;
+                Some(Found {
+                    version,
+                    shift,
+                    gain,
+                })
+            })
         })
+        .flatten()
         .collect()
 }
 
@@ -447,7 +422,8 @@ fn best_in_version(
         return None;
     }
     let position = data.time_of(first + offset);
-    Some((position, (time - position).rem_euclid(cycle.period)))
+    let gain = current.stats(at, length).0 - data.stats(first + offset, length).0;
+    Some(((time - position).rem_euclid(cycle.period), gain))
 }
 
 fn circular_distance(a: f64, b: f64, period: f64) -> f64 {
@@ -455,168 +431,23 @@ fn circular_distance(a: f64, b: f64, period: f64) -> f64 {
     difference.min(period - difference)
 }
 
-fn same_key(a: Found, b: Found, versions: &[VersionCycle<'_>], config: &DiffConfig) -> bool {
-    a.version == b.version
-        && circular_distance(a.shift, b.shift, versions[a.version].period) <= config.shift_tolerance
-}
-
-fn group(found: &[Window], versions: &[VersionCycle<'_>], config: &DiffConfig) -> Vec<Span> {
-    let mut spans: Vec<Span> = Vec::new();
-    for (index, window) in found.iter().enumerate() {
-        match spans.last_mut() {
-            Some(span) if same_span(span.window, *window, versions, config) => span.last = index,
-            _ => spans.push(Span {
-                window: *window,
-                first: index,
-                last: index,
-            }),
+/// Moves each edge to a silence nearby, as videos change there.
+fn snap_edges(regions: &[Region], current: &Prepared, config: &DiffConfig) -> Vec<Region> {
+    let mut snapped = regions.to_vec();
+    for index in 1..snapped.len() {
+        let (before, after) = (snapped[index - 1], snapped[index]);
+        let keeps_both = |time: &f64| *time > before.start && *time < after.end;
+        let silence = nearest_silence(current, after.start, config.edge_reach);
+        if let Some(time) = silence.filter(keeps_both) {
+            snapped[index - 1].end = time;
+            snapped[index].start = time;
         }
     }
-    spans
+    snapped
 }
 
-fn same_span(a: Window, b: Window, versions: &[VersionCycle<'_>], config: &DiffConfig) -> bool {
-    match (a, b) {
-        (Window::NoData, Window::NoData) | (Window::NoMatch, Window::NoMatch) => true,
-        (Window::Found(a), Window::Found(b)) => same_key(a, b, versions, config),
-        _ => false,
-    }
-}
-
-/// Decides whether a stretch between two equal shifts is the same audio.
-struct Bridge<'a> {
-    current: &'a Prepared,
-    versions: &'a [VersionCycle<'a>],
-    start: f64,
-    config: &'a DiffConfig,
-}
-
-impl Bridge<'_> {
-    fn holds(&self, span: &Span, shift: Found) -> bool {
-        let config = self.config;
-        let time = self.start + span.first as f64 * config.step;
-        let seconds = (span.last - span.first) as f64 * config.step + config.window;
-        EdgeComparison::at(shift, self.current, self.versions, config).is_same(time, seconds)
-    }
-}
-
-/// Gives what lies before the first lasting span, and after the last one, to that span when the
-/// audio there is the same.
-///
-/// A cycle is a loop cut somewhere, so its ends have a lasting span on one side only. Repeated
-/// material there would otherwise stay new, with nothing to judge it by.
-fn bridge_ends(spans: Vec<Span>, bridge: &Bridge<'_>) -> Vec<Span> {
-    let lasting = |span: &Span| match span.window {
-        Window::Found(found) if span.last - span.first + 1 >= bridge.config.min_windows => {
-            Some(found)
-        }
-        _ => None,
-    };
-    let holds = |gap: &[Span], shift: Option<Found>| {
-        gap.first().zip(gap.last()).is_some_and(|(first, last)| {
-            let whole = Span {
-                last: last.last,
-                ..*first
-            };
-            shift.is_some_and(|shift| bridge.holds(&whole, shift))
-        })
-    };
-    let mut bridged = spans;
-    if let Some(at) = bridged.iter().position(|span| lasting(span).is_some())
-        && holds(&bridged[..at], lasting(&bridged[at]))
-    {
-        bridged[at].first = bridged[0].first;
-        bridged.drain(..at);
-    }
-    if let Some(at) = bridged.iter().rposition(|span| lasting(span).is_some())
-        && holds(&bridged[at + 1..], lasting(&bridged[at]))
-    {
-        bridged[at].last = bridged[bridged.len() - 1].last;
-        bridged.truncate(at + 1);
-    }
-    bridged
-}
-
-/// Merges everything between two lasting spans of one shift when the audio there is the same.
-///
-/// Repeated material can match elsewhere for longer than `min_windows`, so the whole gap is
-/// judged at once, and not span by span.
-fn bridge_gaps(spans: Vec<Span>, bridge: &Bridge<'_>) -> Vec<Span> {
-    let (versions, config) = (bridge.versions, bridge.config);
-    let lasting = |span: &Span| match span.window {
-        Window::Found(found) if span.last - span.first + 1 >= config.min_windows => Some(found),
-        _ => None,
-    };
-    let mut merged: Vec<Span> = Vec::new();
-    let mut index = 0;
-    while index < spans.len() {
-        let mut current = spans[index];
-        index += 1;
-        while let Some(found) = lasting(&current) {
-            let same_shift = |span: &Span| {
-                lasting(span).is_some_and(|other| same_key(found, other, versions, config))
-            };
-            let Some(next) = (index..spans.len()).find(|at| same_shift(&spans[*at])) else {
-                break;
-            };
-            let gap = Span {
-                first: current.last + 1,
-                last: spans[next].first.saturating_sub(1),
-                ..current
-            };
-            // Equal shifts can differ by the shift tolerance, so either side may hold the right one.
-            let holds = |side: Option<Found>| side.is_some_and(|shift| bridge.holds(&gap, shift));
-            if next > index && !holds(Some(found)) && !holds(lasting(&spans[next])) {
-                break;
-            }
-            current.last = spans[next].last;
-            index = next + 1;
-        }
-        merged.push(current);
-    }
-    merged
-}
-
-/// Drops brief flips, and keeps what stayed unmatched apart from what had no data.
-fn consolidate(spans: Vec<Span>, bridge: &Bridge<'_>) -> Vec<Span> {
-    let (versions, config) = (bridge.versions, bridge.config);
-    let width = |span: &Span| span.last - span.first + 1;
-    let spans = bridge_ends(bridge_gaps(spans, bridge), bridge);
-    let lasting: Vec<Option<Found>> = spans
-        .iter()
-        .map(|span| match span.window {
-            Window::Found(found) if width(span) >= config.min_windows => Some(found),
-            _ => None,
-        })
-        .collect();
-    let mut result: Vec<Span> = Vec::new();
-    for (index, span) in spans.iter().enumerate() {
-        let previous = lasting[..index].iter().rev().find_map(|found| *found);
-        let next = lasting[index + 1..].iter().find_map(|found| *found);
-        let around = previous
-            .zip(next)
-            .filter(|(a, b)| same_key(*a, *b, versions, config))
-            .map(|(a, _)| a);
-        let window = match (span.window, around) {
-            _ if lasting[index].is_some() => span.window,
-            (Window::NoData, Some(shift)) => Window::Found(shift),
-            (Window::Found(_), _) => Window::NoMatch,
-            (other, _) => other,
-        };
-        match result.last_mut() {
-            Some(last) if same_span(last.window, window, versions, config) => last.last = span.last,
-            _ => result.push(Span { window, ..*span }),
-        }
-    }
-    result
-}
-
-fn classify(
-    span: &Span,
-    (start, end): (f64, f64),
-    versions: &[VersionCycle<'_>],
-    known: &[KnownClip],
-) -> Region {
+fn classify(segment: &Segment, versions: &[VersionCycle<'_>], known: &[KnownClip]) -> Region {
+    let (start, end) = (segment.start, segment.end);
     let plain = |class| Region {
         class,
         start,
@@ -626,20 +457,19 @@ fn classify(
         match_start: None,
         moved: false,
     };
-    match span.window {
-        Window::Found(found) => Region {
-            shift: Some(found.shift),
-            version: Some(versions[found.version].id),
-            match_start: Some(found.position),
-            ..plain(if found.version == 0 {
+    match segment.state {
+        State::Matched { version, shift } => Region {
+            shift: Some(shift),
+            version: Some(versions[version].id),
+            ..plain(if version == 0 {
                 RegionClass::Existing
             } else {
                 RegionClass::Revival
             })
         },
-        Window::NoData => plain(RegionClass::NoData),
-        Window::NoMatch if overlaps_known(start, end, known) => plain(RegionClass::Known),
-        Window::NoMatch => plain(RegionClass::New),
+        State::NoData => plain(RegionClass::NoData),
+        State::Unmatched if overlaps_known(start, end, known) => plain(RegionClass::Known),
+        State::Unmatched => plain(RegionClass::New),
     }
 }
 
@@ -757,9 +587,14 @@ fn deleted_regions(
     if first.0 + previous.period > reach {
         holes.push((reach, first.0 + previous.period));
     }
+    let min_seconds = if regions.iter().any(is_inserted) {
+        config.min_deleted_seconds
+    } else {
+        config.min_deleted_alone_seconds
+    };
     holes
         .into_iter()
-        .filter(|(start, end)| end - start >= config.min_deleted_seconds)
+        .filter(|(start, end)| end - start >= min_seconds)
         .map(|(start, end)| Region {
             class: RegionClass::Deleted,
             start,
