@@ -360,6 +360,7 @@ mod tests {
         let comparison = EdgeComparison {
             current: &data,
             earlier: &data,
+            end: data.end_time(),
             period: 300.0,
             offset: 0.0,
             config: &config,

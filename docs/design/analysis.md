@@ -113,8 +113,8 @@ stateDiagram-v2
 A pass runs hourly as a job, locks the database only to read and to write, and overlaps the last
 pass by an hour, as a signal needs the points before it. A settled lag signals from the start of
 every pass, so only a new delta or later unmatched audio counts as a later signal. The cycle that
-stands for the old version ends 11 minutes before the change, as comparison searches 10 minutes
-past a cycle's ends and would find the new audio there.
+stands for the old version ends 11 minutes before the change, as the first signal of an addition can
+come after it began. What follows that cycle is the new version, whose audio must not match itself.
 
 Provisional creation enqueues prefetch, sets the DVR deadline and notifies. Confirmation
 creates the version, holds its audio and features, runs diff and self-checks, prefetches the
@@ -129,7 +129,8 @@ its outbox row, so a crash can neither lose nor duplicate an alert (D-25).
 Baseline, from measured-facts section 4.5:
 
 1. Cut the current cycle into 60-second windows at 30-second steps.
-2. Search each in every stored version's cycle, extended 10 minutes either side.
+2. Search each in every stored version's cycle, extended by one window either side for the seam.
+   Later steps stay inside it too: a position past its end is read one period back.
 3. Per window, record best version, position and score.
 4. Convert to `shift = t_new − t_old`, and detect where shift changes. A shift held for under
    5 minutes is a brief flip, because repeated material matches its other occurrences for as

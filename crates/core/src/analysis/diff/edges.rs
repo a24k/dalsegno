@@ -70,6 +70,8 @@ fn settle(regions: &[Region], config: &DiffConfig) -> Vec<Region> {
 pub(super) struct EdgeComparison<'a> {
     pub(super) current: &'a Prepared,
     pub(super) earlier: &'a Prepared,
+    /// Where the audio of the version ends for certain, in the earlier series' time.
+    pub(super) end: f64,
     pub(super) period: f64,
     pub(super) offset: f64,
     pub(super) config: &'a DiffConfig,
@@ -83,10 +85,12 @@ impl<'a> EdgeComparison<'a> {
         versions: &[VersionCycle<'a>],
         config: &'a DiffConfig,
     ) -> Self {
+        let version = &versions[found.version];
         Self {
             current,
-            earlier: versions[found.version].data,
-            period: versions[found.version].period,
+            earlier: version.data,
+            end: (version.start + version.period + config.window).min(version.data.end_time()),
+            period: version.period,
             offset: found.offset,
             config,
         }
@@ -136,10 +140,11 @@ impl<'a> EdgeComparison<'a> {
     }
 
     /// Returns where `time` falls in the earlier series. It loops, so a position past the
-    /// stored audio is found one period back.
+    /// version's audio is found one period back. The next version can follow in the same series,
+    /// and its new audio would match itself.
     pub(super) fn earlier_time(&self, time: f64, seconds: f64) -> f64 {
         let position = time - self.offset;
-        let overrun = position + seconds - self.earlier.end_time();
+        let overrun = position + seconds - self.end;
         if overrun > 0.0 {
             position - (overrun / self.period).ceil() * self.period
         } else {

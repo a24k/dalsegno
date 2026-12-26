@@ -27,15 +27,15 @@ own, and the analysis reads them as a pass of the service does. Each kind of cas
 **Found** counts new stretches reported over at least half their length. **False signals** are those
 raised where nothing changed.
 
-## Baseline
+## Scores now
 
-Measured on 2026-12-26 at 0.6.2. The figures are in [m7-baseline.json](m7-baseline.json).
+Measured on 2026-12-27. The figures are in [m7-baseline.json](m7-baseline.json).
 
 | Case | Found | False regions | New: precision, recall | Deleted: precision, recall | Edge error: mean, max (s) | Checks passed | Signalled | False signals | Period error (s) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | unchanged | – | 0 | –, – | –, – | –, – | 12 of 12 | – | 0 | 0 |
 | unchanged louder | – | 0 | –, – | –, – | –, – | 12 of 12 | – | 0 | 0 |
-| unchanged noisy | – | 0 | –, – | 0, – | –, – | 4 of 12 | – | 0 | 0 |
+| unchanged noisy | – | 0 | –, – | 0, – | –, – | 5 of 12 | – | 0 | 0 |
 | slip | – | 0 | –, – | –, – | –, – | 12 of 12 | – | 12 | 0 |
 | slip back | – | 0 | –, – | –, – | –, – | 12 of 12 | – | 12 | 0 |
 | slip in flat | – | 12 | 0, – | 0, – | –, – | 3 of 12 | – | 12 | 0 |
@@ -45,25 +45,34 @@ Measured on 2026-12-26 at 0.6.2. The figures are in [m7-baseline.json](m7-baseli
 | insertion noisy | 12 of 12 | 0 | 0.995, 0.995 | 0, – | 1, 1 | 3 of 12 | 12 of 12 | 0 | 0 |
 | insertion of three | 12 of 12 | 0 | 0.998, 0.998 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
 | repeated insertion | 36 of 36 | 0 | 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
-| copied video | 4 of 12 | 2 | 0.045, 0.442 | 0, – | 1, 1 | 4 of 12 | 12 of 12 | 0 | 0 |
+| copied video | 12 of 12 | 0 | 0.995, 0.995 | –, – | 1, 1.2 | 12 of 12 | 12 of 12 | 0 | 0 |
 | replacement | 12 of 12 | 0 | 0.995, 0.995 | 0.998, 0.998 | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
-| equal length 60 | 4 of 12 | 0 | 0.519, 0.333 | 0.519, 0.333 | 27.8, 40.2 | 12 of 12 | 2 of 12 | 0 | 0 |
-| equal length 90 | 6 of 12 | 0 | 0.677, 0.498 | 0.677, 0.498 | 21.6, 34.5 | 12 of 12 | 6 of 12 | 0 | 0 |
-| equal length video | 3 of 12 | 0 | 0.989, 0.235 | 0.989, 0.235 | 1, 1 | 12 of 12 | 10 of 12 | 0 | 0 |
-| shrinkage | – | 0 | –, – | 0.953, 0.953 | –, – | 12 of 12 | 12 of 12 | 0 | 0 |
+| equal length 60 | 8 of 12 | 0 | 0.64, 0.666 | 0.571, 0.499 | 16.9, 40.2 | 10 of 12 | 2 of 12 | 0 | 0 |
+| equal length 90 | 11 of 12 | 0 | 0.755, 0.912 | 0.755, 0.912 | 14.8, 34.5 | 12 of 12 | 6 of 12 | 0 | 0 |
+| equal length video | 12 of 12 | 0 | 0.989, 1 | 0.989, 1 | 1, 1 | 12 of 12 | 10 of 12 | 0 | 0 |
+| shrinkage | – | 0 | –, – | 0.998, 0.998 | –, – | 12 of 12 | 12 of 12 | 0 | 0 |
 
 What stands out:
 
 - Every slip raises a signal. In a flat, noisy video the comparison also calls the audio around it new,
   as in #91. Elsewhere it does not.
-- Equal-length replacements are often missed: only 3 of 12 whole videos are found, though tracking
-  signals 10. A second play of a video that the cycle already has is found in 4 of 12.
-- Part of that comes from reading past the old cycle. The new version plays right after it in the same
-  recording, so its new audio can match itself. With the old cycle placed further back, 8 whole videos and
-  all 12 copies are found.
+- Replacements of 60 s and 90 s are still missed at times, and the shorter the more. Tracking misses more
+  of them than comparison does.
 - Noise makes deletions appear in cycles that lost nothing, and fails the self-checks.
-- All other additions are found, with edges within 1 s, which is the silence after a video, where either
+- Everything else is found, with edges within about 1 s, which is the silence after a video, where either
   side is right.
+
+## What each change brought
+
+Found of 12, before and after:
+
+| Change | Copied video | Equal length 60 s | 90 s | Whole video |
+| --- | --- | --- | --- | --- |
+| Baseline, at 0.6.2 | 4 | 4 | 6 | 3 |
+| Comparison stays inside the old cycle | 12 | 8 | 11 | 12 |
+
+The first change made one score worse: at 60 s the self-checks pass in 10 trials instead of 12. Two
+replacements that went unseen before, and so left nothing to check, are now found without their deletion.
 
 ## Not covered
 

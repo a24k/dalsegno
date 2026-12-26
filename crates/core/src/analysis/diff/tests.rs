@@ -315,6 +315,7 @@ fn a_position_past_the_stored_audio_is_found_one_period_back() {
     let comparison = EdgeComparison {
         current: &data,
         earlier: &data,
+        end: data.end_time(),
         period: 400.0,
         offset: -700.0,
         config: &config,
@@ -566,4 +567,53 @@ fn a_region_after_an_insertion_starts_where_its_audio_does_in_the_old_cycle() {
 fn distance_wraps_around_the_period() {
     assert_eq!(circular_distance(1.0, 2999.0, 3000.0), 2.0);
     assert_eq!(circular_distance(5.0, 8.0, 3000.0), 3.0);
+}
+
+/// Compares the last cycle of a recording that goes from the old version to the new one, as the
+/// service does: the old cycle ends 11 minutes before `signal`.
+fn compare_in_one_recording(old: &[f32], new: &[f32], signal: f64) -> Diff {
+    let data = prepared(&[old, old, new, new].concat());
+    let config = DiffConfig::default();
+    let (before, period) = (old.len() as f64 / 10.0, new.len() as f64 / 10.0);
+    let versions = [VersionCycle {
+        id: 1,
+        data: &data,
+        start: signal - before - 660.0,
+        period: before,
+    }];
+    let start = data.end_time() - period - config.window;
+    compare(&data, start, period, &versions, &[], &config)
+}
+
+#[test]
+fn a_replacement_does_not_match_its_own_first_play_after_the_old_cycle() {
+    let old = content(92, P);
+    let song = content(93, 211.0);
+    let new = [&old[..12_000], &song, &old[14_110..]].concat();
+
+    let diff = compare_in_one_recording(&old, &new, 2.0 * P + 1_200.0);
+
+    let added = region(&diff, RegionClass::New);
+    assert!(
+        (added.start - (3.0 * P + 1_200.0)).abs() < 10.0,
+        "{added:?}"
+    );
+    assert!((added.end - added.start - 211.0).abs() < 10.0, "{added:?}");
+    assert!(classes(&diff).contains(&RegionClass::Deleted));
+}
+
+#[test]
+fn a_copy_signalled_only_after_it_played_is_still_found_whole() {
+    let old = content(94, P);
+    let copy = &old[2_000..5_000];
+    let new = [&old[..20_000], copy, &old[20_000..]].concat();
+
+    let diff = compare_in_one_recording(&old, &new, 2.0 * P + 2_300.0);
+
+    assert!((diff.shift_changes.iter().sum::<f64>() - 300.0).abs() < 0.2);
+    assert!(
+        diff.checks.iter().all(|check| check.passed),
+        "{:?}",
+        diff.regions
+    );
 }
