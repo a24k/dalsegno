@@ -37,9 +37,9 @@ Measured on 2026-12-27. The figures are in [m7-baseline.json](m7-baseline.json).
 | unchanged | – | 0 | –, – | –, – | –, – | 12 of 12 | – | 0 | 0 |
 | unchanged louder | – | 0 | –, – | –, – | –, – | 12 of 12 | – | 0 | 0 |
 | unchanged noisy | – | 0 | –, – | 0, – | –, – | 5 of 12 | – | 0 | 0 |
-| slip | – | 0 | –, – | –, – | –, – | 12 of 12 | – | 12 | 0 |
-| slip back | – | 0 | –, – | –, – | –, – | 12 of 12 | – | 12 | 0 |
-| slip in flat | – | 12 | 0, – | 0, – | –, – | 3 of 12 | – | 12 | 0 |
+| slip | – | 0 | –, – | –, – | –, – | 12 of 12 | – | 0 | 0 |
+| slip back | – | 0 | –, – | –, – | –, – | 12 of 12 | – | 0 | 0 |
+| slip in flat | – | 12 | 0, – | 0, – | –, – | 5 of 12 | – | 0 | 0 |
 | long slip | – | 0 | –, – | –, – | –, – | 0 of 12 | – | 12 | 0 |
 | insertion | 12 of 12 | 0 | 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
 | insertion louder | 12 of 12 | 0 | 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
@@ -56,8 +56,8 @@ Measured on 2026-12-27. The figures are in [m7-baseline.json](m7-baseline.json).
 
 What stands out:
 
-- Every slip raises a signal. In a flat, noisy video the comparison also calls the audio around it new,
-  as in #91. Elsewhere it does not.
+- A long slip still raises a signal, and a slip of up to 5 s no longer does. In a flat, noisy video the
+  comparison also calls the audio around a slip new, as in #91. Elsewhere it does not.
 - Replacements of 60 s and 90 s are still missed at times, and the shorter the more. Tracking misses more
   of them than comparison does.
 - Noise makes deletions appear in cycles that lost nothing, and fails the self-checks.
@@ -88,6 +88,7 @@ hours before at any steady distance. The other confirmed changes hold audio that
 | Comparison stays inside the old cycle | 7 | 6 | 1 |
 | A failed check waits a cycle | 6 | 5 | 1 |
 | The ends of a cycle are judged, and a drifted period is corrected | 6 | 2 | 1 |
+| Audio that played one period earlier and slips of up to 5 s signal nothing | 2 | 2 | 1 |
 
 The false change that is left has a skip of 46.6 s inside the old cycle. The replay is not in the
 repository, as its data is not (D-19).

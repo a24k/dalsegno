@@ -69,7 +69,7 @@
       "edge_error_max": null,
       "checked": 12,
       "signalled": null,
-      "false_signals": 12,
+      "false_signals": 0,
       "periods_missed": 0,
       "period_error_max": 0.0
     },
@@ -87,7 +87,7 @@
       "edge_error_max": null,
       "checked": 12,
       "signalled": null,
-      "false_signals": 12,
+      "false_signals": 0,
       "periods_missed": 0,
       "period_error_max": 0.0
     },
@@ -103,9 +103,9 @@
       "removed_recall": null,
       "edge_error_mean": null,
       "edge_error_max": null,
-      "checked": 3,
+      "checked": 5,
       "signalled": null,
-      "false_signals": 12,
+      "false_signals": 0,
       "periods_missed": 0,
       "period_error_max": 0.0
     },

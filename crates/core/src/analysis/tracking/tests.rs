@@ -464,3 +464,29 @@ fn new_audio_soon_after_repeated_material_signals_when_the_pass_ends_in_it() {
         "{signals:?}"
     );
 }
+
+#[test]
+fn a_slip_of_a_few_seconds_signals_nothing() {
+    let cycle = content(83, P);
+    let data = prepared(&[&cycle[..], &cycle[..14_000], &cycle[14_041..]].concat());
+
+    let (runs, signals) = signals_of(&data, P + 10.0);
+
+    assert!(runs.len() > 1, "{runs:?}");
+    assert_eq!(signals, []);
+}
+
+#[test]
+fn a_replacement_a_few_seconds_longer_signals_with_no_lag_shift() {
+    let cycle = content(84, P);
+    let song = content(85, 214.0);
+    let data = prepared(&[&cycle[..], &cycle[..12_000], &song, &cycle[14_110..]].concat());
+
+    let (_, signals) = signals_of(&data, P + 10.0);
+
+    assert_eq!(shifts(&signals), Vec::<f64>::new());
+    assert!(
+        matches!(signals[..], [Signal::Unmatched { start, .. }] if (start - 4_200.0).abs() < 90.0),
+        "{signals:?}"
+    );
+}

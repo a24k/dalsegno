@@ -235,9 +235,11 @@ impl Pass<'_> {
             return Ok(report);
         };
         let Some(change) = database.open_change(program)? else {
-            let opened = seen
-                .map(|seen| self.open(&database, program, version, seen))
-                .transpose()?;
+            let Some(seen) = seen else {
+                drop(database);
+                return self.follow_slip(period, report);
+            };
+            let opened = Some(self.open(&database, program, version, seen)?);
             return Ok(MonitorReport { opened, ..report });
         };
         let change = with_later_signal(&database, change, seen)?;
@@ -252,6 +254,23 @@ impl Pass<'_> {
                 ..report
             },
             None => report,
+        })
+    }
+
+    /// Follows a slip of playback, which is no change but moves the lag.
+    fn follow_slip(
+        &self,
+        period: f64,
+        report: MonitorReport,
+    ) -> Result<MonitorReport, AcquireError> {
+        let Some(slipped) = self.drifted_period(period) else {
+            return Ok(report);
+        };
+        lock(self.database)?.set_stream_period(self.row.id, slipped)?;
+        tracing::info!(stream = self.row.id, period, slipped, "playback slipped");
+        Ok(MonitorReport {
+            period: Some(slipped),
+            ..report
         })
     }
 
@@ -394,7 +413,7 @@ impl Pass<'_> {
             &config,
             false,
         );
-        let tolerance = DiffConfig::default().check_tolerance;
+        let tolerance = config.slip_tolerance;
         let near: Vec<f64> = points
             .iter()
             .filter_map(|point| match point.found {
@@ -1062,12 +1081,9 @@ mod tests {
             let database = lock(&fixture.database).unwrap();
             database.set_stream_period(fixture.row.id, seconds).unwrap();
         };
+        fixture.store(&glitched(&cycle, 23));
+        fixture.pass().opened.expect("a change");
         set(&fixture, 2_998.0);
-        fixture.store(&cycle);
-        fixture
-            .pass()
-            .opened
-            .expect("a signal from the wrong period");
         fixture.store(&[&cycle[..], &cycle].concat());
         assert!(fixture.pass().dismissed.is_some());
 
@@ -1077,6 +1093,27 @@ mod tests {
         assert_eq!(after.opened, None);
         assert!((after.period.unwrap() - 3_000.0).abs() < 0.2, "{after:?}");
         assert_eq!(fixture.count("SELECT COUNT(*) FROM versions"), 1);
+    }
+
+    #[test]
+    fn a_slip_of_a_few_seconds_and_its_return_open_nothing() {
+        let mut fixture = Fixture::new();
+        let cycle = noise(24, PERIOD);
+        fixture.store(&[&cycle[..], &cycle, &cycle].concat());
+        fixture.pass();
+
+        fixture.store(&[&cycle[..PERIOD / 2], &cycle[PERIOD / 2 + 41..]].concat());
+        let slipped = fixture.pass();
+        fixture.store(&[&cycle[..], &cycle].concat());
+        let back = fixture.pass();
+
+        assert_eq!((slipped.opened, back.opened), (None, None));
+        assert!(
+            (slipped.period.unwrap() - 2_995.9).abs() < 0.2,
+            "{slipped:?}"
+        );
+        assert!((back.period.unwrap() - 3_000.0).abs() < 0.2, "{back:?}");
+        assert_eq!(fixture.count("SELECT COUNT(*) FROM notifications"), 0);
     }
 
     #[test]
