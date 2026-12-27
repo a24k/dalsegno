@@ -374,3 +374,19 @@ draft becomes the exported clip under the same ID only once its folder is built,
 leaves a draft that can still be reshaped. The library's mode and owner and the Plex section are
 bootstrap settings (`DALSEGNO_LIBRARY_MODE`, `DALSEGNO_LIBRARY_OWNER`, `DALSEGNO_PLEX_SECTION`), as
 the library and Plex token already were (D-24).
+
+### D-35 Comparison keeps the loudness envelope
+
+The plan for milestone 7 ended with richer features (band energies, chroma, fingerprints) and
+sub-second boundaries. Both were meant for faults of the first comparison, most of which segment
+alignment and full-history matching have since removed.
+
+**Decision.** Neither is built. On 84 hours of recorded audio, band energies found no error in what
+the comparison calls existing or new, and all but one edge were within 0.4 s or inside a silence
+([M7 evaluation](reference/m7-evaluation.md#what-richer-features-and-finer-edges-would-bring)).
+Richer features would mean decoding everything again, more storage and a migration, and versions
+whose audio is gone could never have them. A finer start would not move a cut, as cuts start at
+keyframes about 5 s apart.
+
+What stays out of reach is a replacement shorter than about 20 s, and audio that returns in another
+edit. Take this up again if a stream has either.

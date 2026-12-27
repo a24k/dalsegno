@@ -179,6 +179,33 @@ length, at 45 to 48 places in one cycle. The known-answer tests hold every row t
 
 No trial gave a false region or a false signal.
 
+## What richer features and finer edges would bring
+
+Measured on 2026-12-27 on 84 hours of recorded audio, before deciding on the last two steps of M7 (D-35).
+The audio was decoded to 16 mel bands between 60 Hz and 3.8 kHz, 10 times a second, and these judged
+what the comparison says of the 10/26 and 10/31 versions. The programs are not in the repository,
+as their data is not (D-19).
+
+| Region | Checked | Wrong |
+| --- | --- | --- |
+| existing | 7,567 blocks of 10 s, against the place each was matched to | 0 |
+| new | 161 windows of 10 s, against 36 hours of older audio | 0 |
+
+Four of the blocks were a little over the limit. They differ evenly over all bands, between matching
+audio, and count as the same.
+
+Bands do tell audio apart better. With 1% of the same audio refused, 14% of random blocks of 5 s pass on
+loudness and 0.2% on bands, by mean difference alone. What that could improve is a short replacement. These are
+pieces of real audio put at random places:
+
+| Length | 12 s | 15 s | 20 s | 30 s |
+| --- | --- | --- | --- | --- |
+| Found | 0 of 47 | 27 of 47 | 43 of 47 | 47 of 47 |
+
+Of the eight edges of the additions, five are within 0.4 s of where the bands begin to differ. Two are 1.1 and 1.5 s
+off inside a silence, where either side is right, and one is 2.0 s off. The edges of the pieces above, which
+are at no silence, are off by a median of 1.1 to 1.7 s.
+
 ## Not covered
 
 - Real audio, apart from the replay above. Synthetic audio has passed where real audio failed before

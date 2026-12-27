@@ -236,8 +236,8 @@ The harness is built before any algorithm is replaced. Inputs are the known answ
 synthetic cases: volume change, noise, repeated inserts, replacements with deletion,
 equal-length replacement, and period shrinkage. Output is a stored report of boundary
 error and precision/recall per commit of interest. Replacements proceed in this order:
-segment alignment by offset voting, known-material masking with full-history matching,
-richer features, sub-second boundaries. Each must improve the report.
+segment alignment by offset voting, then known-material masking with full-history matching.
+Each must improve the report. Richer features and sub-second boundaries are left out (D-35).
 
 [Full history and known material](history-matching.md) is the design of the second of them.
 

@@ -101,7 +101,7 @@ from [roadmap.md](roadmap.md).
 | FR-N7 | Register and replace known recurring material manually. | M | 3, 6 |
 | FR-N8 | Check that shift changes sum to the period change and that inserted minus deleted equals the period change, where inserted covers new, revival and known regions; ask for human review when they disagree. | M | 3 |
 | FR-N9 | Provide an evaluation harness reporting boundary error in seconds, precision/recall of new regions, and how often a confirmed boundary was among the candidates, against known answers and synthetic data. | M | 7 |
-| FR-N10 | Replace `diff` and `refine` with segment alignment, richer features (decoding at 8–11 kHz; band energies, chroma, onset, then landmark fingerprints) and sub-second boundaries (5–10 s windows or 0.1 s frame distance), each step justified by the harness. Default thresholds come from the harness and stay configurable. | S | 7 |
+| FR-N10 | Replace `diff` and `refine` with segment alignment, justified by the harness. Richer features and sub-second boundaries are left out (D-35). Default thresholds come from the harness and stay configurable. | S | 7 |
 | FR-N11 | All analysis commands run offline against files or envelopes, without the service. | M | 3 |
 | FR-N12 | Suggest known-material candidates (3–4 minute segments occurring several times per cycle). | S | 7 |
 | FR-N13 | Report the likely video boundaries inside each new region, as one region can join pieces of several origins. | M | 5 |

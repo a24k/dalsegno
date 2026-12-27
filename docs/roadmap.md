@@ -92,8 +92,9 @@ Results are in [reference/m6-verification.md](reference/m6-verification.md).
 
 ## M7 Analysis accuracy
 
-Evaluation harness first, recording baseline scores. Then, in order: segment alignment,
-known-material masking and full-history matching, richer features, sub-second boundaries.
+Evaluation harness first, recording baseline scores. Then, in order: segment alignment, and
+known-material masking with full-history matching. Richer features and sub-second boundaries were
+planned after them and are left out, as real audio showed too little to gain (D-35).
 May run alongside M5 and M6 after M3. The baseline is in
 [reference/m7-evaluation.md](reference/m7-evaluation.md). The second step is designed in
 [design/history-matching.md](design/history-matching.md).
