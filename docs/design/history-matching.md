@@ -57,20 +57,21 @@ of 10 s, accepting a shift that holds for 45 s.
 | E after D | 3, 4,128 s | 0 | 0 of 3 | 4,128 s |
 | G after F | 1, 2,593 s | 0 | 0 of 5 | 2,593 s |
 | H after G | 1, 791 s | 0 | 0 of 6 | 791 s |
-| F after G, backwards | 7, 1,477 s | 7 | – | 0 s |
-| E after G, backwards | 7, 1,478 s | 7 | – | 0 s |
+| F after G, backwards | 7, 1,477 s | 1,477 s | – | 0 s |
+| E after G, backwards | 7, 1,478 s | 1,478 s | – | 0 s |
 | D after E, backwards | 1, 324 s | 68 s | 324 s | 0 s |
 
 - From D on, no new audio was taken for old, in 6 regions against 2 to 6 older versions each.
 - C holds 1,169 s that is new to its place but played elsewhere in B. Today all of it is called new.
-- Comparing backwards turns deletions into insertions. All 14 of the first two rows are one recurring video of 210
+- Comparing backwards turns deletions into insertions. All 14 regions after G are one recurring video of 210
   to 212 s, and each was found with its exact length.
 - One of the additions of E was thought to be a revival ([measured facts](../reference/measured-facts.md)). It is in
   no version that is still stored, so it stays new.
 - The search took 0.4 to 0.6 s for each version and each 1,000 s of new audio, on 4 cores. The comparison before
   it takes 5 to 8 s.
 
-B after A is left out, as nearly the whole playlist was rearranged. No true revival is in these recordings, so that case rests on the backward rows and needs synthetic cases.
+B after A is left out, as nearly the whole playlist was rearranged. No true revival is in these
+recordings, so that case rests on the backward rows and needs synthetic cases.
 
 ## Design
 
