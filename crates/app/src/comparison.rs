@@ -1,6 +1,7 @@
 //! The two versions of a change side by side, each from the start of its cycle.
 
 use crate::error::AcquireError;
+use dalsegno_core::analysis::time_in_cycle;
 use dalsegno_store::database::Database;
 use dalsegno_store::status::RegionStatus;
 use serde::Serialize;
@@ -76,8 +77,9 @@ fn bar_region(region: &RegionStatus, start: f64, boundaries: &[f64]) -> BarRegio
     }
 }
 
-/// Places the old version's bar. Deleted regions are already in its time, and any other region
-/// that matched it is projected into its cycle, which loops. The video boundaries of the change
+/// Places the old version's bar. Its deleted regions, and any other region that matched it, are
+/// projected into its cycle, which loops. Up to 0.7.0-rc.3 deleted regions were stored with their
+/// phase from stream time 0, which the projection puts right. The video boundaries of the change
 /// that made the old version are projected the same way and assigned to the regions they fall
 /// inside.
 pub fn old_bar(
@@ -89,18 +91,19 @@ pub fn old_bar(
 ) -> Bar {
     let projected_boundaries: Vec<f64> = boundaries
         .iter()
-        .map(|boundary| start + (boundary - start).rem_euclid(period))
+        .map(|boundary| time_in_cycle(*boundary, start, period))
         .collect();
     let mut placed: Vec<BarRegion> = regions
         .iter()
         .filter_map(|region| {
             if region.class == "deleted" {
-                return Some(bar_region(region, region.start, &projected_boundaries));
+                let projected = time_in_cycle(region.start, start, period);
+                return Some(bar_region(region, projected, &projected_boundaries));
             }
             let matched = region
                 .match_start
                 .filter(|_| region.match_version == Some(version_id))?;
-            let projected = start + (matched - start).rem_euclid(period);
+            let projected = time_in_cycle(matched, start, period);
             Some(bar_region(region, projected, &projected_boundaries))
         })
         .collect();
@@ -255,6 +258,22 @@ mod tests {
                 bar.regions[0].end
             ),
             ("deleted", 1_300.0, 1_340.0)
+        );
+    }
+
+    #[test]
+    fn a_deleted_region_stored_by_its_phase_is_placed_in_the_cycle() {
+        let bar = old_bar(
+            7,
+            1_100.0,
+            500.0,
+            &[region(1, "deleted", 300.0, 340.0, None)],
+            &[],
+        );
+
+        assert_eq!(
+            (bar.regions[0].start, bar.regions[0].end),
+            (1_300.0, 1_340.0)
         );
     }
 
