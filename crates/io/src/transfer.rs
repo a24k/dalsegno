@@ -152,10 +152,12 @@ fn apply_to_files(
 }
 
 fn apply(path: &Path, mode: u32, ownership: Ownership) -> io::Result<()> {
+    // Only the owner may set the mode without a further capability, so the owner changes last.
+    fs::set_permissions(path, fs::Permissions::from_mode(mode))?;
     if let Some((user, group)) = ownership.owner {
         chown(path, Some(user), Some(group))?;
     }
-    fs::set_permissions(path, fs::Permissions::from_mode(mode))
+    Ok(())
 }
 
 /// Whoever may read a file must be able to enter its folder.

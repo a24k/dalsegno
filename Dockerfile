@@ -49,7 +49,10 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists
 COPY --from=tools /usr/local/bin/yt-dlp /usr/local/bin/deno /usr/local/bin/
 COPY --from=build /src/target/release/dalsegno /usr/local/bin/
-# The service runs as the library owner, who has no home here, and yt-dlp wants a cache.
+# Not root. A new volume on /data starts with the owner it has here, and `--user` picks another.
+RUN install --directory --owner=1000 --group=1000 /data
+USER 1000:1000
+# Whoever the service runs as may have no home here, and yt-dlp wants a cache.
 ENV HOME=/data DALSEGNO_DATA=/data DALSEGNO_BIND=0.0.0.0:8737
 EXPOSE 8737
 # The service stops cleanly on an interrupt.
