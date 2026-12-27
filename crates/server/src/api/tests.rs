@@ -292,6 +292,28 @@ async fn a_foreign_origin_can_still_read() {
     assert_eq!(send(&fixture, request).await.0, StatusCode::OK);
 }
 
+#[tokio::test]
+async fn every_answer_forbids_framing_and_guessing_its_type() {
+    let fixture = fixture();
+    let ok = Request::get("/api/v1/streams").body(Body::empty());
+    let page = Request::get("/changes/7").body(Body::empty());
+    let refused = Request::get("/api/v1/streams")
+        .header(header::HOST, "rebind.example")
+        .body(Body::empty());
+
+    for request in [ok, page, refused] {
+        let response = router(fixture.state.clone())
+            .oneshot(request.unwrap())
+            .await
+            .unwrap();
+        let text = |name| response.headers()[name].to_str().unwrap();
+        assert!(text(header::CONTENT_SECURITY_POLICY).contains("frame-ancestors 'none'"));
+        assert_eq!(text(header::X_FRAME_OPTIONS), "DENY");
+        assert_eq!(text(header::X_CONTENT_TYPE_OPTIONS), "nosniff");
+        assert_eq!(text(header::REFERRER_POLICY), "same-origin");
+    }
+}
+
 async fn get_from_site(fixture: &Fixture, uri: &str, site: &str) -> StatusCode {
     let request = Request::get(uri)
         .header(FETCH_SITE, site)

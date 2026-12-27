@@ -18,7 +18,7 @@ use crate::operations::{create_job, doctor, get_settings, put_settings};
 use crate::runner::now_ms;
 use axum::extract::{Path, Query, Request, State};
 use axum::http::uri::Authority;
-use axum::http::{HeaderMap, HeaderName, Method, StatusCode, Uri, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::sse::{KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
@@ -554,6 +554,34 @@ async fn reject_unknown_host(
     next.run(request).await
 }
 
+/// What every response tells the browser: no other site may frame the Web UI and trick a click,
+/// a page loads only what this service serves, and a type is never guessed. Styles are allowed
+/// inline, as the UI places marks with `style` attributes.
+const SECURITY_HEADERS: [(HeaderName, HeaderValue); 4] = [
+    (
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(
+            "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; \
+             object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+        ),
+    ),
+    (header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY")),
+    (
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    ),
+    (
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("same-origin"),
+    ),
+];
+
+async fn add_security_headers(request: Request, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    response.headers_mut().extend(SECURITY_HEADERS);
+    response
+}
+
 /// Answers what no endpoint does: an unknown API path in the envelope, and any other page read
 /// with the Web UI.
 async fn unknown_route(method: Method, uri: Uri) -> Response {
@@ -610,6 +638,7 @@ pub fn router(state: ApiState) -> Router {
             state.clone(),
             reject_unknown_host,
         ))
+        .layer(middleware::from_fn(add_security_headers))
         .with_state(state)
 }
 

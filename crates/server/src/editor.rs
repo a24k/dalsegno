@@ -433,6 +433,10 @@ mod tests {
             header::CACHE_CONTROL,
             header::LAST_MODIFIED,
             header::ETAG,
+            header::CONTENT_SECURITY_POLICY,
+            header::X_FRAME_OPTIONS,
+            header::X_CONTENT_TYPE_OPTIONS,
+            header::REFERRER_POLICY,
         ];
         let names: Vec<_> = response.headers().keys().cloned().collect();
         assert!(names.iter().all(|name| known.contains(name)), "{names:?}");

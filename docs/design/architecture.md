@@ -139,6 +139,7 @@ proxy (D-20).
 | Concern | Control |
 | --- | --- |
 | Exposure | Bind `127.0.0.1` unless configured. Refuse a `Host` that is not loopback, an address or the public URL's host, so DNS rebinding cannot reach the API. Reject state-changing requests with a foreign `Origin`, and any API request that a browser marks as made by another site (`Sec-Fetch-Site`), as some reads run yt-dlp or ffmpeg. |
+| Framing and injected content | Every response carries a content security policy that allows only the service's own files and no framing, with `nosniff`. |
 | Command injection | Child processes take argument vectors, never a shell. Video IDs must match `^[A-Za-z0-9_-]{11}$`. Paths given to ffmpeg are absolute. |
 | Path traversal | Output names reject separators, control characters and leading dots, and are limited to 200 bytes after NFC normalisation. Resolved paths must stay under the library root. |
 | Secret leakage | A `Redacted` wrapper for fragment URLs, cookies and tokens. Logs carry the stream and `sq`, never query strings. |
