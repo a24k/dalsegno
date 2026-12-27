@@ -199,16 +199,12 @@ pub fn compare(
     );
     let mut classified: Vec<Region> = in_order
         .iter()
-        .map(|segment| classify(segment, versions.first(), known))
+        .map(|segment| classify(segment, versions.first()))
         .collect();
-    for (age, version) in versions.iter().enumerate() {
-        let class = if age == 0 {
-            RegionClass::Known
-        } else {
-            RegionClass::Revival
-        };
-        classified = search_new(&classified, current, version, class, config);
+    if let Some(previous) = versions.first() {
+        classified = search_new(&classified, current, previous, RegionClass::Known, config);
     }
+    let classified = with_known_clips(&classified, known);
     let refined = snap_edges(&classified, current, config);
     let regions = mark_moved(&refined, versions);
     let shift_changes = shift_changes(&regions, versions);
@@ -243,12 +239,82 @@ pub fn compare(
     let video_boundaries = boundaries_inside_added(&regions, current);
     let mut regions = with_match_starts(&regions, versions);
     regions.extend(deleted);
-    Diff {
+    let mut diff = Diff {
         regions,
         shift_changes,
         video_boundaries,
         checks,
+    };
+    for older in versions.iter().skip(1) {
+        diff.search_older(current, older, known, config);
     }
+    diff
+}
+
+impl Diff {
+    /// Whether an older version could still explain some of what is new.
+    pub fn is_searchable(&self) -> bool {
+        self.regions.iter().any(is_searchable)
+    }
+
+    /// Marks what registered clips explain as known.
+    pub fn name_known(&mut self, known: &[KnownClip]) {
+        self.regions = with_known_clips(&self.regions, known);
+    }
+
+    /// Searches what is still new in a version before the ones compared so far, as `compare` does
+    /// with those it is given. So a caller needs only one of them in memory at a time.
+    pub fn search_older(
+        &mut self,
+        current: &Prepared,
+        older: &VersionCycle<'_>,
+        known: &[KnownClip],
+        config: &DiffConfig,
+    ) {
+        if !self.is_searchable() {
+            return;
+        }
+        // Deleted regions come last and are in another version's time.
+        let end = self
+            .regions
+            .iter()
+            .position(|region| region.class == RegionClass::Deleted)
+            .unwrap_or(self.regions.len());
+        let deleted = self.regions.split_off(end);
+        let searched = search_new(&self.regions, current, older, RegionClass::Revival, config);
+        if searched == self.regions {
+            // Moving the edges to silences again would only make them drift.
+            self.regions.extend(deleted);
+            return;
+        }
+        let named = with_known_clips(&searched, known);
+        let refined = snap_edges(&named, current, config);
+        self.video_boundaries = boundaries_inside_added(&refined, current);
+        self.regions = with_match_starts(&refined, &[*older]);
+        self.regions.extend(deleted);
+    }
+}
+
+fn is_searchable(region: &Region) -> bool {
+    region.class == RegionClass::New && region.end - region.start >= MIN_SEARCHED_SECONDS
+}
+
+/// Marks added regions that are registered clips for the most part.
+fn with_known_clips(regions: &[Region], known: &[KnownClip]) -> Vec<Region> {
+    regions
+        .iter()
+        .map(|region| {
+            let is_added = matches!(region.class, RegionClass::New | RegionClass::Revival);
+            Region {
+                class: if is_added && overlaps_known(region.start, region.end, known) {
+                    RegionClass::Known
+                } else {
+                    region.class
+                },
+                ..*region
+            }
+        })
+        .collect()
 }
 
 /// Cuts a stretch of `current` by what plays in `version`.
@@ -290,7 +356,7 @@ fn search_new(
     let mut searched = Vec::with_capacity(regions.len());
     for region in regions {
         let length = region.end - region.start;
-        if region.class != RegionClass::New || length < MIN_SEARCHED_SECONDS {
+        if !is_searchable(region) {
             searched.push(*region);
             continue;
         }
@@ -314,7 +380,7 @@ fn search_new(
                 State::Unmatched => RegionClass::New,
                 State::NoData => RegionClass::NoData,
             },
-            ..classify(segment, Some(version), &[])
+            ..classify(segment, Some(version))
         }));
     }
     searched
@@ -591,7 +657,7 @@ fn snap_edges(regions: &[Region], current: &Prepared, config: &DiffConfig) -> Ve
     snapped
 }
 
-fn classify(segment: &Segment, version: Option<&VersionCycle<'_>>, known: &[KnownClip]) -> Region {
+fn classify(segment: &Segment, version: Option<&VersionCycle<'_>>) -> Region {
     let (start, end) = (segment.start, segment.end);
     let plain = |class| Region {
         class,
@@ -609,7 +675,6 @@ fn classify(segment: &Segment, version: Option<&VersionCycle<'_>>, known: &[Know
             ..plain(RegionClass::Existing)
         },
         State::NoData => plain(RegionClass::NoData),
-        State::Unmatched if overlaps_known(start, end, known) => plain(RegionClass::Known),
         State::Unmatched => plain(RegionClass::New),
     }
 }

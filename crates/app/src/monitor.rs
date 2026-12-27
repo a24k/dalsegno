@@ -9,10 +9,11 @@ use crate::export::CANDIDATE_MARGIN_SECONDS;
 use crate::fetch::{SharedDatabase, lock};
 use crate::lifecycle::{PrefetchTarget, ensure_program};
 use crate::notify::CHANGE;
+use crate::offline::CLIP_THRESHOLD;
 use dalsegno_core::analysis::{
-    Diff, DiffConfig, LagRun, Match, PeriodConfig, PeriodEstimate, Prepared, Region, RegionClass,
-    RunKind, Series, Signal, TrackConfig, VersionCycle, compare, detect_signals, estimate_period,
-    lag_bounds, summarise, track,
+    Diff, DiffConfig, KnownClip, LagRun, Match, PeriodConfig, PeriodEstimate, Prepared, Region,
+    RegionClass, RunKind, Series, Signal, TrackConfig, VersionCycle, compare, detect_signals,
+    estimate_period, lag_bounds, locate_clip, summarise, track,
 };
 use dalsegno_core::features::BIN_RATE;
 use dalsegno_store::changes::{
@@ -20,6 +21,7 @@ use dalsegno_store::changes::{
     StoredRun, VersionRow,
 };
 use dalsegno_store::database::Database;
+use dalsegno_store::features::{ENVELOPE_FEATURE, EnvelopeRow};
 use dalsegno_store::retention::{HoldOwner, NewHold};
 use dalsegno_store::streams::StreamRow;
 use serde::Serialize;
@@ -65,10 +67,12 @@ fn read_history(database: &Database, stream_id: i64) -> Result<Option<Series>, A
         return Ok(None);
     };
     let first = last.saturating_sub((HISTORY_SECONDS * BIN_RATE) as u64);
-    let rows = database.envelope_rows_since(stream_id, first)?;
-    let Some(start) = rows.first().map(|row| row.first_bin) else {
-        return Ok(None);
-    };
+    Ok(series_of(database.envelope_rows_since(stream_id, first)?))
+}
+
+/// Joins envelope rows into one series, with holes where rows are missing.
+fn series_of(rows: Vec<EnvelopeRow>) -> Option<Series> {
+    let start = rows.first()?.first_bin;
     let end = rows
         .iter()
         .map(|row| row.first_bin + row.values.len() as u64)
@@ -87,7 +91,7 @@ fn read_history(database: &Database, stream_id: i64) -> Result<Option<Series>, A
         series.values[span.clone()].copy_from_slice(&row.values);
         series.valid[span].fill(true);
     }
-    Ok(Some(series))
+    Some(series)
 }
 
 /// The change signals of a pass, reduced to what the lifecycle needs.
@@ -365,7 +369,7 @@ impl Pass<'_> {
             period: corrected_period(old.period, period),
             ..old
         };
-        let Some(closing) = compare_cycles(self.data, period, &change, &old) else {
+        let Some(mut closing) = compare_cycles(self.data, period, &change, &old) else {
             return Ok(None);
         };
         if is_no_change(&closing, old.period) {
@@ -374,8 +378,60 @@ impl Pass<'_> {
         if !is_checked(&closing.diff) && self.can_wait(&change, closing.period) {
             return self.wait_a_cycle(&change, &closing).map(|()| None);
         }
+        self.search_history(program, &old, &mut closing)?;
         self.confirm(program, change, old, closing)
             .map(|id| Some(Closed::Confirmed(id)))
+    }
+
+    /// Looks for what is still new in the registered clips and in each version before `old`, the
+    /// newest first. One version is in memory at a time.
+    fn search_history(
+        &self,
+        program: i64,
+        old: &VersionRow,
+        closing: &mut Closing,
+    ) -> Result<(), AcquireError> {
+        if !closing.diff.is_searchable() {
+            return Ok(());
+        }
+        let (versions, clips) = {
+            let database = lock(self.database)?;
+            (
+                database.versions_before(old.id, program, self.row.id)?,
+                database.known_clip_values(program, ENVELOPE_FEATURE)?,
+            )
+        };
+        let cycle = closing.start..closing.start + closing.period;
+        let known: Vec<KnownClip> = clips
+            .into_iter()
+            .map(|values| Prepared::new(&Series::complete(0.0, BIN_RATE, values)))
+            .flat_map(|clip| locate_clip(self.data, &clip, cycle.clone(), CLIP_THRESHOLD))
+            .collect();
+        closing.diff.name_known(&known);
+        let config = DiffConfig::default();
+        for version in versions {
+            if !closing.diff.is_searchable() {
+                break;
+            }
+            let margin = config.window;
+            let first = ((version.anchor_time - margin).max(0.0) * BIN_RATE) as u64;
+            let end = ((version.anchor_time + version.period + margin) * BIN_RATE) as u64;
+            let rows = lock(self.database)?.envelope_rows_between(self.row.id, first, end)?;
+            let Some(series) = series_of(rows) else {
+                continue;
+            };
+            let data = Prepared::new(&series);
+            let older = VersionCycle {
+                id: version.id,
+                data: &data,
+                start: version.anchor_time,
+                period: version.period,
+            };
+            closing
+                .diff
+                .search_older(self.data, &older, &known, &config);
+        }
+        Ok(())
     }
 
     /// Whether a comparison a cycle from now still leaves time to export the change.
@@ -577,7 +633,7 @@ fn queue_prefetch(
     Ok(())
 }
 
-/// Queues the video of each new region where it first aired, with the margins the boundary
+/// Queues the video of each new or returning region where it first aired, with the margins the boundary
 /// editor looks at, as the prefetch at the signal may not reach a region that aired later.
 fn queue_new_regions(
     database: &Database,
@@ -588,7 +644,7 @@ fn queue_new_regions(
 ) -> Result<(), AcquireError> {
     regions
         .iter()
-        .filter(|region| region.class == RegionClass::New)
+        .filter(|region| matches!(region.class, RegionClass::New | RegionClass::Revival))
         .try_for_each(|region| {
             let around = (
                 region.start - CANDIDATE_MARGIN_SECONDS,
@@ -743,8 +799,8 @@ fn stored_regions(diff: &Diff) -> Result<Vec<NewRegion>, AcquireError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dalsegno_store::features::EnvelopeRow;
     use dalsegno_store::fragments::FragmentRow;
+    use dalsegno_store::known::NewKnownClip;
     use dalsegno_store::programs::NewProgram;
     use dalsegno_store::streams::NewStream;
     use std::sync::{Arc, Mutex};
@@ -1093,6 +1149,90 @@ mod tests {
         assert_eq!(region.change, confirmed);
         assert_eq!(region.first, sq_at(start - CANDIDATE_MARGIN_SECONDS));
         assert_eq!(region.last, sq_at(end + CANDIDATE_MARGIN_SECONDS));
+    }
+
+    /// Has `video` play in a first version, leave it, and come back. Returns the change that
+    /// brings it back.
+    fn bring_back(fixture: &mut Fixture, cycle: &[f32], video: &[f32]) -> i64 {
+        let with_video = |at: usize| [&cycle[..at], video, &cycle[at..]].concat();
+        let versions = [
+            with_video(PERIOD / 2),
+            cycle.to_vec(),
+            with_video(PERIOD / 3),
+        ];
+        fixture.store(&versions[0].repeat(3));
+        store_audio(fixture);
+        fixture.pass();
+        let mut confirmed = 0;
+        for version in &versions[1..] {
+            fixture.store(version);
+            store_audio(fixture);
+            fixture.pass().opened.expect("a change");
+            fixture.store(&version.repeat(2));
+            store_audio(fixture);
+            confirmed = fixture.pass().confirmed.expect("a confirmation");
+        }
+        confirmed
+    }
+
+    /// The added regions of a change: class, matched version and length.
+    fn added_regions(fixture: &Fixture, change: i64) -> Vec<(String, Option<i64>, f64)> {
+        let database = lock(&fixture.database).unwrap();
+        let mut statement = database
+            .connection()
+            .prepare(
+                "SELECT class, match_version_id, end_time - start_time FROM change_regions \
+                 WHERE change_id = ?1 AND class IN ('new', 'revival', 'known')",
+            )
+            .unwrap();
+        statement
+            .query_map([change], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
+    #[test]
+    fn a_video_of_an_older_version_is_a_revival_and_is_prefetched() {
+        let mut fixture = Fixture::new();
+        let video = noise(31, 5_000);
+
+        let change = bring_back(&mut fixture, &noise(30, PERIOD), &video);
+
+        let added = added_regions(&fixture, change);
+        assert_eq!(added.len(), 1, "{added:?}");
+        let (class, version, seconds) = &added[0];
+        assert_eq!((class.as_str(), *version), ("revival", Some(1)));
+        assert!((seconds - 500.0).abs() < 10.0, "{seconds}");
+        let targets = prefetches(&fixture);
+        let of_change = targets.iter().filter(|target| target.change == change);
+        assert_eq!(of_change.count(), 2, "at the signal and at the region");
+    }
+
+    #[test]
+    fn a_registered_clip_is_known_when_it_comes_back() {
+        let mut fixture = Fixture::new();
+        let video = noise(33, 5_000);
+        lock(&fixture.database)
+            .unwrap()
+            .insert_known_clip(
+                fixture.program,
+                &NewKnownClip {
+                    name: "jingle",
+                    duration: 500.0,
+                    feature: ENVELOPE_FEATURE,
+                    values: &video,
+                },
+            )
+            .unwrap();
+
+        let change = bring_back(&mut fixture, &noise(32, PERIOD), &video);
+
+        let classes: Vec<String> = added_regions(&fixture, change)
+            .into_iter()
+            .map(|(class, ..)| class)
+            .collect();
+        assert_eq!(classes, ["known"]);
     }
 
     #[test]
