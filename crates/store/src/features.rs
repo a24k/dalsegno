@@ -41,7 +41,7 @@ pub(crate) fn encode(values: &[f32]) -> Vec<u8> {
         .collect()
 }
 
-fn decode(bytes: &[u8]) -> Result<Vec<f32>, StoreError> {
+pub(crate) fn decode(bytes: &[u8]) -> Result<Vec<f32>, StoreError> {
     if !bytes.len().is_multiple_of(F32_BYTES) {
         return Err(StoreError::Invalid("envelope blob length"));
     }

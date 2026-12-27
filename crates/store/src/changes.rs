@@ -199,6 +199,21 @@ impl Database {
             .optional()?)
     }
 
+    /// Returns the versions that a stream had before one, newest first.
+    pub fn versions_before(
+        &self,
+        id: i64,
+        program_id: i64,
+        stream_id: i64,
+    ) -> Result<Vec<VersionRow>, StoreError> {
+        let mut statement = self.connection.prepare(
+            "SELECT id, period_audio, anchor_time, on_air_from_time FROM versions \
+             WHERE id < ?1 AND program_id = ?2 AND stream_id = ?3 ORDER BY id DESC",
+        )?;
+        let rows = statement.query_map([id, program_id, stream_id], version_from_row)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     /// Takes a version off the air. `last_cycle_start` drives its DVR deadline (D-23).
     pub fn supersede_version(
         &self,

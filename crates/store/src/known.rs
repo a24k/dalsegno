@@ -1,7 +1,7 @@
 //! Clips that recur in a program, which analysis leaves out of what it calls new (FR-K1).
 
 use crate::database::{Database, StoreError};
-use crate::features::encode;
+use crate::features::{decode, encode};
 use rusqlite::params;
 
 /// A recurring clip, without its values.
@@ -46,6 +46,21 @@ impl Database {
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Returns the values of a program's recurring clips of one feature, oldest first.
+    pub fn known_clip_values(
+        &self,
+        program_id: i64,
+        feature: &str,
+    ) -> Result<Vec<Vec<f32>>, StoreError> {
+        let mut statement = self.connection.prepare(
+            "SELECT data FROM known_clips WHERE program_id = ?1 AND feature = ?2 ORDER BY id",
+        )?;
+        let blobs: Vec<Vec<u8>> = statement
+            .query_map(params![program_id, feature], |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        blobs.iter().map(|blob| decode(blob)).collect()
     }
 
     /// Stores a recurring clip for a program, and returns it.

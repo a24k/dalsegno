@@ -137,7 +137,7 @@ come after it began. What follows that cycle is the new version, whose audio mus
 
 Provisional creation enqueues prefetch, sets the DVR deadline and notifies. Confirmation
 creates the version, holds its audio and features, runs diff and self-checks, prefetches the
-video of each `new` region, and notifies once more (D-08). When that cycle is the old version again (every region `existing` and in
+video of each `new` or `revival` region, and notifies once more (D-08). When that cycle is the old version again (every region `existing` and in
 order, every check passed, the period within the check tolerance), the signal was a passing
 glitch: the change is dismissed with its comparison kept, no version is made, the old one stays,
 and the notification says there is nothing to export. The period that tracking

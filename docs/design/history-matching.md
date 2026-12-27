@@ -1,6 +1,6 @@
 # Full history and known material
 
-**Status: accepted.** The first two of its three steps are built. This covers the second step of
+**Status: built.** This covers the second step of
 [M7](../roadmap.md#m7-analysis-accuracy): matching against every past version, and what to do with material that
 plays many times in a cycle.
 
@@ -11,12 +11,12 @@ plays many times in a cycle.
    older one. Audio found there is `known` or `revival`, and the rest stays `new`.
 3. Do not mask repeated material. It helps to place the cycle, and segment alignment already copes with it.
 
-A registered clip then only gives a name to what step 2 finds.
+A registered clip then only adds what no stored version holds.
 
-## What is missing today
+## What was missing
 
-- The service compares with the previous version alone, so nothing is ever a `revival`.
-- It passes no registered clips to the comparison, so a clip has no effect.
+- Up to 0.7.0-rc.2 the service compared with the previous version alone, so nothing was ever a `revival`.
+- It passed no registered clips to the comparison, so a clip had no effect.
 - Up to 0.7.0-rc.2 a recurring video that is put in one more place was reported as `new`, and its video prefetched.
 - Up to 0.7.0-rc.1 the first version of a program was never held, and later ones were held without the 10 minutes
   either side that D-11 asks for.
@@ -116,7 +116,8 @@ wider: today it needs a registered clip. A long copy that is now `existing` but 
 
 - Read the envelope of each held version of the program, one after another, and only when there is a new region.
   A version is about 1.7 MB, and no more than one older version is in memory at a time.
-- Pass the registered clips to the comparison. Where one overlaps a `known` region, it names it.
+  A version whose envelope has expired is passed over.
+- Look for the registered clips in the closing cycle, and mark an added region that is one for the most part `known`.
 - Prefetch the video of `revival` as of `new`, since it may never have been exported. Leave `known` out.
 - Hold every version, the first included, with 10 minutes either side (#165, built). Versions held before that stay
   as they are, and can miss a match across their seam.
@@ -140,13 +141,14 @@ place, the same directly before an addition, and one inside an addition. Then:
 
 1. Hold the first version and the margins. Done first, as audio that has expired cannot be held later.
 2. The second search in `core`, with the evaluation cases. Built (#166).
-3. Older versions and registered clips in the service.
+3. Older versions and registered clips in the service. Built (#167).
 
 Steps 2 and 3 are for a release candidate after the one that carries #147.
 
 ## Left out
 
-- **Suggesting clips to register.** With step 2 a clip is only a name, so there is little to gain.
+- **Suggesting clips to register.** Step 2 finds what plays in any stored version, so there is little to gain.
+- **Naming a `known` region by its clip.** No table holds which clip a region is, so this needs a migration.
 - **Merging versions that are the same loop.** False changes left several copies of one version. They cost search
   time and nothing else, as the newest that matches wins.
 - **Matching across different encodings or edits.** That needs richer features, the next step of M7.

@@ -13,7 +13,7 @@ use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const CLIP_THRESHOLD: f32 = 0.8;
+pub(crate) const CLIP_THRESHOLD: f32 = 0.8;
 
 fn require_period(seconds: f64) -> Result<(), AcquireError> {
     if seconds.is_finite() && seconds > 0.0 {
