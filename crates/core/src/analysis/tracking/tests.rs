@@ -597,3 +597,39 @@ fn a_skip_after_a_change_of_volume_signals_nothing() {
     values[30_000..].iter_mut().for_each(|value| *value += 0.5);
     assert_eq!(signals_of_passes(&values), []);
 }
+
+#[test]
+fn an_addition_that_matches_here_and_there_is_dated_from_its_start() {
+    let cycle = content(70, P);
+    let mut added = content(71, 780.0);
+    // For 90 seconds in every 150 it plays like some place in the cycle.
+    for (index, copied) in [21_000, 9_000, 25_000, 14_000, 5_000]
+        .into_iter()
+        .enumerate()
+    {
+        let at = 600 + index * 1_500;
+        added[at..at + 900].copy_from_slice(&cycle[copied..copied + 900]);
+    }
+    let data = prepared(&[&cycle[..], &cycle, &added, &cycle[..12_000]].concat());
+
+    let (runs, signals) = signals_of(&data, P + 10.0);
+
+    let unmatched = |run: &LagRun| run.kind == RunKind::Unmatched;
+    assert!(
+        runs.iter()
+            .all(|run| !unmatched(run) || run.points < config().min_unmatched_points),
+        "{runs:?}"
+    );
+    assert_eq!(shifts(&signals).len(), 1, "{signals:?}");
+    let start = signals
+        .iter()
+        .filter_map(|signal| match signal {
+            Signal::Unmatched { start, .. } => Some(*start),
+            _ => None,
+        })
+        .min_by(f64::total_cmp);
+    assert!(
+        start.is_some_and(|start| (start - 2.0 * P).abs() <= 60.0),
+        "{signals:?}"
+    );
+}

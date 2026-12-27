@@ -496,14 +496,9 @@ fn unmatched_signals(data: &Prepared, runs: &[LagRun], config: &TrackConfig) -> 
                 signals.extend(replaced_signals(data, &anchor, &runs[end], config));
                 at = end;
             }
-            (None, Some(end)) if is_slip(&runs[end], &anchor, config) => {
-                let gap = &runs[at + 1..end];
-                signals.extend(slip_signals(data, gap, &anchor, &runs[end], config));
-                at = end;
-            }
-            // The lag moved on, so the audio before the new lag was never in the old cycle.
             (None, Some(end)) => {
-                signals.extend(raw_signals(&runs[at + 1..end], config));
+                let gap = &runs[at + 1..end];
+                signals.extend(moved_signals(data, gap, &anchor, &runs[end], config));
                 at = end;
             }
             (None, None) => {
@@ -513,13 +508,6 @@ fn unmatched_signals(data: &Prepared, runs: &[LagRun], config: &TrackConfig) -> 
         }
     }
     signals
-}
-
-/// Whether two lags are apart by no more than a slip of playback.
-fn is_slip(a: &LagRun, b: &LagRun, config: &TrackConfig) -> bool {
-    a.lag
-        .zip(b.lag)
-        .is_some_and(|(x, y)| (x - y).abs() <= config.slip_tolerance)
 }
 
 /// Judges each part of `runs` between stretches of no data, at the lag of `anchor`.
@@ -580,11 +568,12 @@ fn replaced_signals(
         .collect()
 }
 
-/// Judges `runs` between two lags that are a slip apart.
+/// Judges `runs` between two different lags that last.
 ///
-/// Playback slipped, or a video made way for one of nearly the same length. After a slip, the
-/// audio plays at the old lag up to some moment and at the new lag from there.
-fn slip_signals(
+/// Playback slipped or a video went, and the audio plays at the old lag up to some moment and at
+/// the new lag from there. Or there is new audio between them, which is judged as a whole: parts
+/// of it often match somewhere by chance, and the change must not be dated from after them.
+fn moved_signals(
     data: &Prepared,
     runs: &[LagRun],
     before: &LagRun,

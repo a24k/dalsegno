@@ -95,14 +95,15 @@ Evaluated after each tracking pass:
 A lasting lag holds for 10 points, longer than repeated material plays. Single points say little,
 as a window of flat music can match somewhere by chance, or match poorly where it should. Where the same
 lag lasts again, each second between is compared at that lag, as in version comparison, which finds changes
-shorter than a window. Until then the stretch is judged as a whole. An unmatched stretch that is the same audio one
+shorter than a window. Until then the stretch is judged as a whole. So is one that ends at another lasting lag: windows
+of new music match somewhere by chance, and a change dated from after them would leave new audio in the old cycle. An unmatched stretch that is the same audio one
 period earlier never signals either: a pass begins and ends anywhere, and next to repeated material that
 leaves too few points for the period's own lag to be the lasting one. Score drops alone never fire.
 
-A shift of up to 5 s is a slip of playback and no change: when nothing else signals, the period follows
-the new lag. A video that made way for one of nearly the same length moves the lag as little, so the
-stretch between the two lags still signals, unless it plays at the old lag up to some moment and at the
-new one from there.
+The stretch between two lags signals unless it plays at the old lag up to some moment and at the new one from there, as
+after a slip or a removal. A shift of up to 5 s is a slip of playback and no change: when nothing else signals, the
+period follows the new lag. A video that made way for one of nearly the same length moves the lag as little,
+and signals by that stretch.
 
 A lag that is 5 to 90 s shorter is a longer skip of playback, or a short video that was removed. For one
 cycle the audio is the same for both. Then a skipped stretch plays again and the lag returns, while a removed

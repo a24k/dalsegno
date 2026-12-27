@@ -24,6 +24,7 @@ own, and the analysis reads them as a pass of the service does. Each kind of cas
   slip** skips 44.2 s. Both were seen on the reference stream (#49, #91), and neither is a change.
 - **Equal length** cases replace the middle 60 or 90 s of a video, or a whole one. **Near length** replaces a
   whole one by a video 3 s longer.
+- **Long insertion alike** adds four videos, 852 s, each of which rises and falls like an old one for 130 s.
 - A **returning video** played in the version before the old one. A **recurring video** plays three times in the
   old version and once more in the new one, alone, right **before new** audio, or **inside** it.
 
@@ -48,6 +49,7 @@ Measured on 2026-12-27. The figures are in [m7-baseline.json](m7-baseline.json).
 | insertion louder | 12 of 12 | 0 | 0.995, 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
 | insertion noisy | 12 of 12 | 0 | 0.995, 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
 | insertion of three | 12 of 12 | 0 | 0.998, 0.998, 0.998 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
+| long insertion alike | 12 of 12 | 0 | 0.999, 0.999, 0.999 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
 | repeated insertion | 36 of 36 | 0 | 0.995, 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
 | copied video | 12 of 12 | 0 | 0.995, 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
 | returning video | 12 of 12 | 0 | 0.995, 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
@@ -88,6 +90,10 @@ The second search gives added audio its class. The share of it that was right:
 | New regions are searched in every version | 0.995 | 0.995 | 0.995 | 0.995 | 0.995 |
 
 Before, a video next to new audio was also joined to it, with edges up to 427 s off.
+
+A long addition was dated from the end of its last chance match, and so could lose its beginning to the old cycle. New
+audio before a lag that moved is now judged as a whole. The edges of `long insertion alike` go from 103 s off
+on average, 202 s at most, to 1 s, and the share of it that is found from 0.879 to 0.999.
 
 Segment alignment also brings the edges of 60 s and 90 s replacements from a mean of 15 to 17 s off to under
 1 s, and finds nothing new around a slip in flat audio. No score is worse.
@@ -132,9 +138,14 @@ hours before at any steady distance. The other confirmed changes hold audio that
 | Each second between two runs at one lag is compared | 2 | 1 | 1 |
 | A lag up to 90 s shorter waits a cycle before it signals | 1 | 1 | 1 |
 | New regions are searched in every version | 1 | 1 | 1 |
+| A long addition is dated from its start | 1 | 1 | 1 |
 
 Segment alignment also explains the real change in full: 786.0 s of new audio and nothing deleted, where the period
 grew by 786.5 s. Before, it was 598 s of new audio, a revival cut into pieces, and a deletion that never happened.
+
+It placed that audio 131 s late, though, as the change was dated 805 s late and its beginning lay in the old cycle. Dated
+from its start, the region is within 2 s of the one that production reported, whose passes saw the addition while it
+played: 791 s of new audio and nothing deleted.
 
 The last false signal was a skip of 46.6 s, which was dismissed two cycles later. The replay is not in the
 repository, as its data is not (D-19).
