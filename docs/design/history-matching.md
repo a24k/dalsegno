@@ -1,6 +1,6 @@
 # Full history and known material
 
-**Status: accepted.** Only the first step is built. This covers the second step of
+**Status: accepted.** The first two of its three steps are built. This covers the second step of
 [M7](../roadmap.md#m7-analysis-accuracy): matching against every past version, and what to do with material that
 plays many times in a cycle.
 
@@ -16,8 +16,8 @@ A registered clip then only gives a name to what step 2 finds.
 ## What is missing today
 
 - The service compares with the previous version alone, so nothing is ever a `revival`.
-- It passes no registered clips to the comparison, so nothing is ever `known`, and a clip has no effect.
-- A recurring video that is put in one more place is reported as `new`, and its video is prefetched.
+- It passes no registered clips to the comparison, so a clip has no effect.
+- Up to 0.7.0-rc.2 a recurring video that is put in one more place was reported as `new`, and its video prefetched.
 - Up to 0.7.0-rc.1 the first version of a program was never held, and later ones were held without the 10 minutes
   either side that D-11 asks for.
 
@@ -73,6 +73,21 @@ of 10 s, accepting a shift that holds for 45 s.
 B after A is left out, as nearly the whole playlist was rearranged. No true revival is in these
 recordings, so that case rests on the backward rows and needs synthetic cases.
 
+### Another recording of a song
+
+Built as the prototype was, the search took 195 s of an addition of E for a revival from A. It is the same song in another
+recording, which is new. Most of its seconds match, as the song has the same beat at the same places.
+
+| Match | Blocks with evidence against it |
+| --- | --- |
+| 9 of 10 matches between A and B | 0 to 1% |
+| The tenth | 3% |
+| The song in E, with its place in A | 22% |
+| Another such song, in B | 16% |
+
+So a match is refused when more than 10% of its seconds speak against it. With that, every region of D to H in the table
+above stays new, and every region of the backward rows is found.
+
 ## Design
 
 ### Classes
@@ -92,8 +107,10 @@ wider: today it needs a registered clip. A long copy that is now `existing` but 
 1. `compare` takes the previous version apart from the older ones, and aligns with the previous one only.
 2. For each new region of at least 45 s, a second alignment runs over that region alone against one version at a
    time: the previous version, then the older ones from the newest. What a version explains is not searched again.
-3. Pieces shorter than 45 s stay with the audio around them, so a region is not cut into crumbs.
-4. Edges move to silences and checks run as now. `known` and `revival` already count as inserted.
+3. A match shorter than 45 s stays new. New audio beside a match is kept from 10 s on, as taking it for old would
+   leave its video out of the prefetch. What is shorter is the blurred edge of the match.
+4. A match with more than 10% of its seconds against it stays new.
+5. Edges move to silences and checks run as now. `known` and `revival` already count as inserted.
 
 ### Steps in `app`
 
@@ -122,7 +139,7 @@ place, the same directly before an addition, and one inside an addition. Then:
 ## Order of work
 
 1. Hold the first version and the margins. Done first, as audio that has expired cannot be held later.
-2. The second search in `core`, with the evaluation cases.
+2. The second search in `core`, with the evaluation cases. Built (#166).
 3. Older versions and registered clips in the service.
 
 Steps 2 and 3 are for a release candidate after the one that carries #147.

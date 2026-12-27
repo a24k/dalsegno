@@ -27,6 +27,9 @@ pub struct Score {
     pub added_precision: Option<f64>,
     /// Share of the new audio that is reported.
     pub added_recall: Option<f64>,
+    /// Share of the new audio that is reported with the right class.
+    #[serde(default)]
+    pub added_classed: Option<f64>,
     /// Share of the audio reported as deleted that is gone.
     pub removed_precision: Option<f64>,
     /// Share of the deleted audio that is reported.
@@ -62,7 +65,8 @@ fn rounded(value: f64, places: i32) -> f64 {
 }
 
 fn share(part: f64, whole: f64) -> Option<f64> {
-    (whole > 0.0).then(|| rounded(part / whole, 3))
+    // An empty sum is -0, which would show.
+    (whole > 0.0).then(|| rounded(part / whole, 3) + 0.0)
 }
 
 fn largest(values: impl Iterator<Item = f64>) -> Option<f64> {
@@ -96,6 +100,10 @@ fn score(kind: Kind, outcomes: &[Outcome]) -> Score {
         false_regions: outcomes.iter().map(|outcome| outcome.false_regions).sum(),
         added_precision: share(added.shared, added.reported),
         added_recall: share(added.shared, added.expected),
+        added_classed: share(
+            outcomes.iter().map(|outcome| outcome.classed).sum(),
+            added.expected,
+        ),
         removed_precision: share(removed.shared, removed.reported),
         removed_recall: share(removed.shared, removed.expected),
         edge_error_mean: (!edges.is_empty())
@@ -143,13 +151,14 @@ pub struct Difference {
 /// Name, value, whether more is better, and how far it may move.
 type Measure = (&'static str, Option<f64>, bool, f64);
 
-fn measures(score: &Score) -> [Measure; 13] {
+fn measures(score: &Score) -> [Measure; 14] {
     let count = |value: usize| Some(value as f64);
     [
         ("additions found", count(score.additions_found), true, 0.0),
         ("false regions", count(score.false_regions), false, 0.0),
         ("added precision", score.added_precision, true, SHARE_SLACK),
         ("added recall", score.added_recall, true, SHARE_SLACK),
+        ("added classed", score.added_classed, true, SHARE_SLACK),
         (
             "removed precision",
             score.removed_precision,
@@ -232,7 +241,7 @@ pub fn kind_name(kind: Kind) -> String {
 /// Writes the report as a Markdown table.
 pub fn table(report: &Report) -> String {
     let mut text = String::from(
-        "| Case | Found | False regions | New: precision, recall | Deleted: precision, recall | \
+        "| Case | Found | False regions | New: precision, recall, class | Deleted: precision, recall | \
          Edge error: mean, max (s) | Checks passed | Signalled | False signals | \
          Period error (s) |\n\
          | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n",
@@ -249,11 +258,12 @@ pub fn table(report: &Report) -> String {
         };
         let _ = writeln!(
             text,
-            "| {} | {found} | {} | {}, {} | {}, {} | {}, {} | {} of {} | {signalled} | {} | {} |",
+            "| {} | {found} | {} | {}, {}, {} | {}, {} | {}, {} | {} of {} | {signalled} | {} | {} |",
             kind_name(score.kind),
             score.false_regions,
             shown(score.added_precision),
             shown(score.added_recall),
+            shown(score.added_classed),
             shown(score.removed_precision),
             shown(score.removed_recall),
             shown(score.edge_error_mean),

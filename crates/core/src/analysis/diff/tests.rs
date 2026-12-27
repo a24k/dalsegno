@@ -319,8 +319,113 @@ fn a_replacement_by_material_found_elsewhere_is_not_bridged() {
 
     let diff = compare_cycles(&old, &new);
 
+    let copy = region(&diff, RegionClass::Known);
+    assert!((copy.start - 500.0).abs() <= 3.0, "{copy:?}");
+    assert!((copy.end - 711.0).abs() <= 3.0, "{copy:?}");
+    assert!((copy.match_start.unwrap() - 2_000.0).abs() <= 3.0);
+}
+
+/// Compares a cycle of `new` with several versions, each given newest first with its ID.
+fn compare_history(new: &[f32], history: &[(i64, &[f32])]) -> Diff {
+    let current = prepared(&[new, new].concat());
+    let cycles: Vec<(i64, Prepared, f64)> = history
+        .iter()
+        .map(|(id, cycle)| {
+            let period = cycle.len() as f64 / 10.0;
+            (*id, prepared(&[*cycle, *cycle].concat()), period)
+        })
+        .collect();
+    let versions: Vec<VersionCycle<'_>> = cycles
+        .iter()
+        .map(|(id, data, period)| version(data, *id, *period))
+        .collect();
+    let period = new.len() as f64 / 10.0;
+    compare(
+        &current,
+        0.0,
+        period,
+        &versions,
+        &[],
+        &DiffConfig::default(),
+    )
+}
+
+#[test]
+fn known_audio_is_cut_out_of_the_new_audio_around_it() {
+    let old = content(50, P);
+    let (before, after) = (content(51, 200.0), content(52, 200.0));
+    let clip = &old[20_000..22_110];
+    let new = [&old[..5_000], &before, clip, &after, &old[5_000..]].concat();
+
+    let diff = compare_history(&new, &[(1, &old)]);
+
+    use RegionClass::{Existing, Known, New};
+    assert_eq!(classes(&diff), [Existing, New, Known, New, Existing]);
+    let known = region(&diff, Known);
+    assert!((known.start - 700.0).abs() <= 3.0, "{known:?}");
+    assert!((known.end - 911.0).abs() <= 3.0, "{known:?}");
+    assert!(diff.checks.iter().all(|check| check.passed));
+}
+
+#[test]
+fn a_match_too_short_to_be_a_video_stays_new() {
+    let old = content(53, P);
+    let (before, after) = (content(54, 200.0), content(55, 200.0));
+    let jingle = &old[20_000..20_300];
+    let new = [&old[..5_000], &before, jingle, &after, &old[5_000..]].concat();
+
+    let diff = compare_history(&new, &[(1, &old)]);
+
+    use RegionClass::{Existing, New};
+    assert_eq!(classes(&diff), [Existing, New, Existing]);
+}
+
+#[test]
+fn another_recording_of_a_song_stays_new() {
+    let old = content(63, P);
+    let other = content(64, 211.0);
+    let mut song = old[20_000..22_110].to_vec();
+    // It differs for 8 seconds in every 40.
+    for (bin, value) in song.iter_mut().enumerate() {
+        if (200..280).contains(&(bin % 400)) {
+            *value = other[bin];
+        }
+    }
+    let new = [&old[..5_000], &song, &old[5_000..]].concat();
+
+    let diff = compare_history(&new, &[(1, &old)]);
+
+    use RegionClass::{Existing, New};
+    assert_eq!(classes(&diff), [Existing, New, Existing]);
+}
+
+#[test]
+fn audio_in_several_older_versions_goes_to_the_newest() {
+    let old = content(56, P);
+    let video = content(57, 211.0);
+    let with_video = |seed| [&content(seed, 900.0)[..], &video, &content(seed + 1, 900.0)].concat();
+    let new = [&old[..5_000], &video, &old[5_000..]].concat();
+
+    let diff = compare_history(
+        &new,
+        &[(3, &old), (2, &with_video(58)), (1, &with_video(60))],
+    );
+
+    assert_eq!(region(&diff, RegionClass::Revival).version, Some(2));
+}
+
+#[test]
+fn the_previous_version_goes_before_an_older_one_in_and_out_of_order() {
+    let old = content(62, P);
+    let clip = &old[20_000..22_110];
+    let new = [&old[..5_000], clip, &old[5_000..]].concat();
+
+    let diff = compare_history(&new, &[(2, &old), (1, &new)]);
+
+    use RegionClass::{Existing, Known};
+    assert_eq!(classes(&diff), [Existing, Known, Existing]);
     assert!(
-        classes(&diff).contains(&RegionClass::New),
+        diff.regions.iter().all(|region| region.version == Some(2)),
         "{:?}",
         diff.regions
     );
@@ -544,7 +649,10 @@ fn a_silence_at_the_edge_of_new_audio_has_no_false_middle() {
         moved: false,
     };
 
-    assert_eq!(boundaries_inside_new(&[added], &current), Vec::<f64>::new());
+    assert_eq!(
+        boundaries_inside_added(&[added], &current),
+        Vec::<f64>::new()
+    );
 }
 
 #[test]

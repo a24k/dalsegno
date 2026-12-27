@@ -24,35 +24,42 @@ own, and the analysis reads them as a pass of the service does. Each kind of cas
   slip** skips 44.2 s. Both were seen on the reference stream (#49, #91), and neither is a change.
 - **Equal length** cases replace the middle 60 or 90 s of a video, or a whole one. **Near length** replaces a
   whole one by a video 3 s longer.
+- A **returning video** played in the version before the old one. A **recurring video** plays three times in the
+  old version and once more in the new one, alone, right **before new** audio, or **inside** it.
 
-**Found** counts new stretches reported over at least half their length. **False signals** are those
-raised where nothing changed.
+**Found** counts new stretches reported over at least half their length. **Class** is the share of them reported as
+what they are: new, known (or moved) or a revival. **False signals** are those raised where nothing changed. A
+lag that was signalled and comes back after repeated material is no other signal, as in the service.
 
 ## Scores now
 
 Measured on 2026-12-27. The figures are in [m7-baseline.json](m7-baseline.json).
 
-| Case | Found | False regions | New: precision, recall | Deleted: precision, recall | Edge error: mean, max (s) | Checks passed | Signalled | False signals | Period error (s) |
+| Case | Found | False regions | New: precision, recall, class | Deleted: precision, recall | Edge error: mean, max (s) | Checks passed | Signalled | False signals | Period error (s) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| unchanged | – | 0 | –, – | –, – | –, – | 12 of 12 | – | 0 | 0 |
-| unchanged louder | – | 0 | –, – | –, – | –, – | 12 of 12 | – | 0 | 0 |
-| unchanged noisy | – | 0 | –, – | –, – | –, – | 12 of 12 | – | 0 | 0 |
-| slip | – | 0 | –, – | –, – | –, – | 12 of 12 | – | 0 | 0 |
-| slip back | – | 0 | –, – | –, – | –, – | 12 of 12 | – | 0 | 0 |
-| slip in flat | – | 0 | –, – | –, – | –, – | 12 of 12 | – | 0 | 0 |
-| long slip | – | 0 | –, – | –, – | –, – | 0 of 12 | – | 0 | 0 |
-| insertion | 12 of 12 | 0 | 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
-| insertion louder | 12 of 12 | 0 | 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
-| insertion noisy | 12 of 12 | 0 | 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
-| insertion of three | 12 of 12 | 0 | 0.998, 0.998 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
-| repeated insertion | 36 of 36 | 0 | 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
-| copied video | 12 of 12 | 0 | 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
-| replacement | 12 of 12 | 0 | 0.995, 0.995 | 0.998, 0.998 | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
-| equal length 60 | 12 of 12 | 0 | 0.992, 0.987 | 0.992, 0.987 | 0.6, 2 | 12 of 12 | 12 of 12 | 0 | 0 |
-| equal length 90 | 12 of 12 | 0 | 0.992, 0.992 | 0.992, 0.992 | 0.7, 2 | 12 of 12 | 12 of 12 | 0 | 0 |
-| equal length video | 12 of 12 | 0 | 0.989, 1 | 0.989, 1 | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
-| near length video | 12 of 12 | 0 | 0.989, 1 | 0.989, 1 | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
-| shrinkage | – | 0 | –, – | 0.998, 0.998 | –, – | 12 of 12 | 12 of 12 | 0 | 0 |
+| unchanged | – | 0 | –, –, – | –, – | –, – | 12 of 12 | – | 0 | 0 |
+| unchanged louder | – | 0 | –, –, – | –, – | –, – | 12 of 12 | – | 0 | 0 |
+| unchanged noisy | – | 0 | –, –, – | –, – | –, – | 12 of 12 | – | 0 | 0 |
+| slip | – | 0 | –, –, – | –, – | –, – | 12 of 12 | – | 0 | 0 |
+| slip back | – | 0 | –, –, – | –, – | –, – | 12 of 12 | – | 0 | 0 |
+| slip in flat | – | 0 | –, –, – | –, – | –, – | 12 of 12 | – | 0 | 0 |
+| long slip | – | 0 | –, –, – | –, – | –, – | 0 of 12 | – | 0 | 0 |
+| insertion | 12 of 12 | 0 | 0.995, 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
+| insertion louder | 12 of 12 | 0 | 0.995, 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
+| insertion noisy | 12 of 12 | 0 | 0.995, 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
+| insertion of three | 12 of 12 | 0 | 0.998, 0.998, 0.998 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
+| repeated insertion | 36 of 36 | 0 | 0.995, 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
+| copied video | 12 of 12 | 0 | 0.995, 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
+| returning video | 12 of 12 | 0 | 0.995, 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
+| recurring video | 12 of 12 | 0 | 0.995, 0.995, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
+| recurring before new | 24 of 24 | 0 | 0.998, 0.998, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
+| recurring inside new | 36 of 36 | 0 | 0.998, 0.998, 0.995 | –, – | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
+| replacement | 12 of 12 | 0 | 0.995, 0.995, 0.995 | 0.998, 0.998 | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
+| equal length 60 | 12 of 12 | 0 | 0.992, 0.987, 0.987 | 0.992, 0.987 | 0.6, 2 | 12 of 12 | 12 of 12 | 0 | 0 |
+| equal length 90 | 12 of 12 | 0 | 0.992, 0.992, 0.992 | 0.992, 0.992 | 0.7, 2 | 12 of 12 | 12 of 12 | 0 | 0 |
+| equal length video | 12 of 12 | 0 | 0.989, 1, 1 | 0.989, 1 | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
+| near length video | 12 of 12 | 0 | 0.989, 1, 1 | 0.989, 1 | 1, 1 | 12 of 12 | 12 of 12 | 0 | 0 |
+| shrinkage | – | 0 | –, –, – | 0.998, 0.998 | –, – | 12 of 12 | 12 of 12 | 0 | 0 |
 
 What stands out:
 
@@ -72,6 +79,15 @@ Found of 12:
 | Baseline, at 0.6.2 | 4 | 4 | 6 | 3 |
 | Comparison stays inside the old cycle | 12 | 8 | 11 | 12 |
 | Segment alignment | 12 | 12 | 12 | 12 |
+
+The second search gives added audio its class. The share of it that was right:
+
+| Change | Copied video | Returning video | Recurring video | Before new | Inside new |
+| --- | --- | --- | --- | --- | --- |
+| Segment alignment | 0.144 | 0 | 0 | 0.498 | 0.665 |
+| New regions are searched in every version | 0.995 | 0.995 | 0.995 | 0.995 | 0.995 |
+
+Before, a video next to new audio was also joined to it, with edges up to 427 s off.
 
 Segment alignment also brings the edges of 60 s and 90 s replacements from a mean of 15 to 17 s off to under
 1 s, and finds nothing new around a slip in flat audio. No score is worse.
@@ -115,6 +131,7 @@ hours before at any steady distance. The other confirmed changes hold audio that
 | Segment alignment | 2 | 1 | 1 |
 | Each second between two runs at one lag is compared | 2 | 1 | 1 |
 | A lag up to 90 s shorter waits a cycle before it signals | 1 | 1 | 1 |
+| New regions are searched in every version | 1 | 1 | 1 |
 
 Segment alignment also explains the real change in full: 786.0 s of new audio and nothing deleted, where the period
 grew by 786.5 s. Before, it was 598 s of new audio, a revival cut into pieces, and a deletion that never happened.

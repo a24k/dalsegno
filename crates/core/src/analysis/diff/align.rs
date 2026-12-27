@@ -56,8 +56,6 @@ const SWITCH: f64 = 6.0;
 const NO_DATA_SWITCH: f64 = 2.0;
 /// Unmatched audio shorter than this between two other stretches is no change, in seconds.
 const MIN_UNMATCHED: f64 = 10.0;
-/// Lost for each older version passed over, so audio in several versions goes to the latest.
-const OLDER: f64 = 0.05;
 
 /// What a stretch of the cycle is.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -66,8 +64,8 @@ pub(super) enum State {
     NoData,
     /// At none of the shifts.
     Unmatched,
-    /// At one shift of one version.
-    Matched { version: usize, shift: f64 },
+    /// At one shift of the version.
+    Matched { shift: f64 },
 }
 
 /// A stretch of the cycle, in stream time.
@@ -81,21 +79,22 @@ pub(super) struct Segment {
 /// A shift worth comparing, and how much louder the cycle is than the version there.
 #[derive(Debug, Clone, Copy)]
 struct Candidate {
-    version: usize,
     shift: f64,
     gain: f64,
 }
 
-/// The cycle to cut up.
+/// A stretch to cut up, by what plays in one version.
 pub(super) struct Alignment<'a> {
     pub(super) current: &'a Prepared,
     pub(super) start: f64,
     pub(super) period: f64,
-    pub(super) versions: &'a [VersionCycle<'a>],
+    pub(super) version: VersionCycle<'a>,
     /// Shifts this close are one stretch, in seconds.
     pub(super) shift_tolerance: f64,
     /// A shift that holds for less than this in all is repeated material, in seconds.
     pub(super) min_seconds: f64,
+    /// A shift is dropped when more than this share of what plays at it speaks against it.
+    pub(super) max_against: f64,
 }
 
 impl Alignment<'_> {
@@ -104,13 +103,9 @@ impl Alignment<'_> {
         self.cut(self.candidates(votes))
     }
 
-    /// Cuts the cycle at one known shift of the first version.
+    /// Cuts the cycle at one known shift.
     pub(super) fn segments_at(&self, shift: f64, gains: &[f64]) -> Vec<Segment> {
-        let at = |gain: &f64| Candidate {
-            version: 0,
-            shift,
-            gain: *gain,
-        };
+        let at = |gain: &f64| Candidate { shift, gain: *gain };
         self.cut(gains.iter().map(at).collect())
     }
 
@@ -122,7 +117,7 @@ impl Alignment<'_> {
         let without_data = self.evidence_of_no_data();
         loop {
             let path = best_path(&candidates, &evidence, &without_data);
-            let lasting = self.lasting(&candidates, &path);
+            let lasting = self.lasting(&candidates, &evidence, &path);
             if lasting.iter().all(|lasts| *lasts) {
                 return without_slivers(&self.joined(&candidates, &path));
             }
@@ -134,35 +129,24 @@ impl Alignment<'_> {
     /// Gathers the votes into shifts, the most voted for first.
     fn candidates(&self, votes: &[Found]) -> Vec<Candidate> {
         let mut candidates = Vec::new();
-        for (version, cycle) in self.versions.iter().enumerate() {
-            let mut left: Vec<&Found> = votes
+        let mut left: Vec<&Found> = votes.iter().collect();
+        let gains = common_gains(&left);
+        let near = |a: f64, b: f64| circular_distance(a, b, self.version.period) <= VOTE_REACH;
+        loop {
+            let count = |vote: &Found| left.iter().filter(|v| near(v.shift, vote.shift)).count();
+            let Some((votes, shift)) = left
                 .iter()
-                .filter(|vote| vote.version == version)
-                .collect();
-            let gains = common_gains(&left);
-            let near = |a: f64, b: f64| circular_distance(a, b, cycle.period) <= VOTE_REACH;
-            loop {
-                let count =
-                    |vote: &Found| left.iter().filter(|v| near(v.shift, vote.shift)).count();
-                let Some((votes, shift)) = left
-                    .iter()
-                    .map(|vote| (count(vote), vote.shift))
-                    .max_by_key(|(votes, _)| *votes)
-                else {
-                    break;
-                };
-                if votes < MIN_VOTES {
-                    break;
-                }
-                candidates.extend(gains.iter().map(|gain| Candidate {
-                    version,
-                    shift,
-                    gain: *gain,
-                }));
-                left.retain(|vote| !near(vote.shift, shift));
+                .map(|vote| (count(vote), vote.shift))
+                .max_by_key(|(votes, _)| *votes)
+            else {
+                return candidates;
+            };
+            if votes < MIN_VOTES {
+                return candidates;
             }
+            candidates.extend(gains.iter().map(|gain| Candidate { shift, gain: *gain }));
+            left.retain(|vote| !near(vote.shift, shift));
         }
-        candidates
     }
 
     fn points(&self) -> usize {
@@ -177,19 +161,18 @@ impl Alignment<'_> {
 
     /// The evidence at each point that the cycle plays at a shift.
     fn evidence(&self, candidate: &Candidate) -> Vec<f64> {
-        let cycle = &self.versions[candidate.version];
-        let older = candidate.version as f64 * OLDER;
+        let cycle = &self.version;
         (0..self.points())
             .map(|point| {
                 let time = self.block(point);
                 let from_start = (time - candidate.shift - cycle.start).rem_euclid(cycle.period);
-                self.log_odds(time, cycle, cycle.start + from_start, candidate.gain) - older
+                self.log_odds(time, cycle.start + from_start, candidate.gain)
             })
             .collect()
     }
 
-    fn log_odds(&self, time: f64, cycle: &VersionCycle<'_>, earlier: f64, gain: f64) -> f64 {
-        let (current, data) = (self.current, cycle.data);
+    fn log_odds(&self, time: f64, earlier: f64, gain: f64) -> f64 {
+        let (current, data) = (self.current, self.version.data);
         let length = current.samples(BLOCK);
         let Some(a) = current.index_of(time) else {
             return 0.0;
@@ -203,7 +186,7 @@ impl Alignment<'_> {
         let position = data
             .index_of(earlier)
             .filter(whole)
-            .or_else(|| data.index_of(earlier - cycle.period));
+            .or_else(|| data.index_of(earlier - self.version.period));
         let Some(b) = position.filter(|at| whole(at) && data.has_data(*at, length)) else {
             return 0.0;
         };
@@ -246,30 +229,32 @@ impl Alignment<'_> {
             .collect()
     }
 
-    /// Whether each shift holds long enough in all, counted with the shifts beside it. One the
-    /// path never takes does not.
-    fn lasting(&self, candidates: &[Candidate], path: &[Step]) -> Vec<bool> {
-        let seconds = |index: usize| {
-            path.iter()
-                .filter(|step| **step == Step::Candidate(index))
-                .count() as f64
-                * HOP
-        };
+    /// Whether each shift holds long enough in all and with little against it, counted with the
+    /// shifts beside it. One the path never takes does not.
+    fn lasting(&self, candidates: &[Candidate], evidence: &[Vec<f64>], path: &[Step]) -> Vec<bool> {
+        // The points at each shift, and how many of them speak against it.
+        let mut points = vec![(0usize, 0usize); candidates.len()];
+        for (point, step) in path.iter().enumerate() {
+            if let Step::Candidate(index) = step {
+                points[*index].0 += 1;
+                points[*index].1 += usize::from(evidence[*index][point] < 0.0);
+            }
+        }
         (0..candidates.len())
             .map(|index| {
-                let together: f64 = (0..candidates.len())
+                let (together, against) = (0..candidates.len())
                     .filter(|other| self.is_one_shift(&candidates[index], &candidates[*other]))
-                    .map(seconds)
-                    .sum();
-                seconds(index) > 0.0 && together >= self.min_seconds
+                    .map(|other| points[other])
+                    .fold((0, 0), |sum, next| (sum.0 + next.0, sum.1 + next.1));
+                points[index].0 > 0
+                    && together as f64 * HOP >= self.min_seconds
+                    && against as f64 <= together as f64 * self.max_against
             })
             .collect()
     }
 
     fn is_one_shift(&self, a: &Candidate, b: &Candidate) -> bool {
-        a.version == b.version
-            && circular_distance(a.shift, b.shift, self.versions[a.version].period)
-                <= self.shift_tolerance
+        circular_distance(a.shift, b.shift, self.version.period) <= self.shift_tolerance
     }
 
     /// Joins the points of a path into stretches. Shifts within the tolerance are one stretch, at
@@ -291,7 +276,6 @@ impl Alignment<'_> {
                 let longest = steps.iter().copied().max_by_key(|step| held(*step));
                 let state = match longest {
                     Some(Step::Candidate(index)) => State::Matched {
-                        version: candidates[index].version,
                         shift: candidates[index].shift,
                     },
                     Some(Step::NoData) => State::NoData,
@@ -440,17 +424,16 @@ mod tests {
             prepared(&[old, old].concat()),
             prepared(&[new, new].concat()),
         );
-        let versions = [VersionCycle {
+        let version = VersionCycle {
             id: 1,
             data: &data,
             start: 0.0,
             period: old.len() as f64 / 10.0,
-        }];
+        };
         let votes: Vec<Found> = votes
             .iter()
             .flat_map(|(shift, gain)| {
                 [Found {
-                    version: 0,
                     shift: *shift,
                     gain: *gain,
                 }; MIN_VOTES]
@@ -460,9 +443,10 @@ mod tests {
             current: &current,
             start: 0.0,
             period: new.len() as f64 / 10.0,
-            versions: &versions,
+            version,
             shift_tolerance: 3.0,
             min_seconds: 300.0,
+            max_against: 1.0,
         }
         .segments(&votes)
     }
@@ -507,11 +491,7 @@ mod tests {
 
     #[test]
     fn too_few_votes_make_no_level() {
-        let vote = |gain| Found {
-            version: 0,
-            shift: 0.0,
-            gain,
-        };
+        let vote = |gain| Found { shift: 0.0, gain };
         let votes = [0.0, 0.01, 0.02, 0.5].map(vote);
 
         assert_eq!(common_gains(&votes.iter().collect::<Vec<_>>()).len(), 1);
@@ -529,7 +509,7 @@ mod tests {
     #[test]
     fn a_sliver_between_two_stretches_is_shared_out() {
         let segment = |state, start, end| Segment { state, start, end };
-        let matched = |shift| State::Matched { version: 0, shift };
+        let matched = |shift| State::Matched { shift };
 
         let kept = without_slivers(&[
             segment(matched(0.0), 0.0, 100.0),
