@@ -155,7 +155,8 @@ override, and applies them at once (D-24); a bootstrap key is refused as `bootst
 
 `GET /doctor` runs the diagnostics in the service, and with `?stream=<id>` also resolves the
 stream's URL over each family and probes its formats. A failed probe says so, with the reason in
-the service log.
+the service log. One stream is checked at a time, and a second request meanwhile is a `409`
+`check_running`.
 
 ## CLI
 

@@ -292,6 +292,48 @@ async fn a_foreign_origin_can_still_read() {
     assert_eq!(send(&fixture, request).await.0, StatusCode::OK);
 }
 
+async fn get_from_site(fixture: &Fixture, uri: &str, site: &str) -> StatusCode {
+    let request = Request::get(uri)
+        .header(FETCH_SITE, site)
+        .body(Body::empty())
+        .unwrap();
+    let response = router(fixture.state.clone())
+        .oneshot(request)
+        .await
+        .unwrap();
+    response.status()
+}
+
+#[tokio::test]
+async fn another_site_cannot_call_the_api_even_to_read() {
+    let fixture = fixture();
+    let uri = "/api/v1/streams";
+
+    for site in ["cross-site", "same-site"] {
+        assert_eq!(
+            get_from_site(&fixture, uri, site).await,
+            StatusCode::FORBIDDEN,
+            "{site}"
+        );
+    }
+    for site in ["same-origin", "none"] {
+        assert_eq!(
+            get_from_site(&fixture, uri, site).await,
+            StatusCode::OK,
+            "{site}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_link_from_another_site_still_opens_a_page() {
+    let fixture = fixture();
+
+    let status = get_from_site(&fixture, "/changes/7", "cross-site").await;
+
+    assert_ne!(status, StatusCode::FORBIDDEN);
+}
+
 #[tokio::test]
 async fn a_rebound_host_cannot_read_or_change_state() {
     let fixture = fixture();

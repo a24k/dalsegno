@@ -91,6 +91,17 @@ pub(crate) async fn doctor(
         Some(stream) => Some(video_id(&state, stream).await?),
         None => None,
     };
+    // Each check runs yt-dlp several times, and many at once would look like a bot.
+    let _running = match video {
+        Some(_) => Some(state.stream_check.try_lock().map_err(|_| {
+            ApiError::new(
+                StatusCode::CONFLICT,
+                "check_running",
+                "a stream is already being checked, try again in a few minutes",
+            )
+        })?),
+        None => None,
+    };
     let acquisition = &state.services.acquisition;
     let report = acquisition.doctor(video.as_deref()).await?;
     let probe = match video.as_deref() {
@@ -372,6 +383,20 @@ mod tests {
         }
         let (_, jobs) = get_json(&fixture, "/api/v1/jobs").await;
         assert_eq!(jobs["meta"]["total"], 0);
+    }
+
+    #[tokio::test]
+    async fn only_one_stream_is_checked_at_a_time() {
+        let fixture = fixture();
+        let _running = fixture.state.stream_check.try_lock().unwrap();
+
+        let uri = format!("/api/v1/doctor?stream={}", fixture.stream);
+        let (status, body) = get_json(&fixture, &uri).await;
+        let (plain, _) = get_json(&fixture, "/api/v1/doctor").await;
+
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(body["error"]["code"], "check_running");
+        assert_eq!(plain, StatusCode::OK);
     }
 
     #[tokio::test]

@@ -36,10 +36,16 @@ use dalsegno_store::status::{ChangeStatus, Listing, StreamStatus};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::net::IpAddr;
+use std::sync::Arc;
+use tokio::sync::{Mutex, Semaphore};
 use tokio::task::spawn_blocking;
 
 const DEFAULT_LIMIT: u32 = 50;
 const MAX_LIMIT: u32 = 200;
+/// Where a browser says the page that made a request is from.
+const FETCH_SITE: HeaderName = HeaderName::from_static("sec-fetch-site");
+/// Poster frames made at once. More wait, so a flood of requests cannot start as many ffmpeg.
+const MAX_POSTERS: usize = 2;
 
 /// What the settings, diagnostics and job endpoints reach beyond the database.
 #[derive(Debug, Clone)]
@@ -64,6 +70,10 @@ pub struct ApiState {
     public_host: Option<String>,
     /// Live updates for the Web UI.
     events: EventBus,
+    /// Held while the diagnostics try a stream, which runs yt-dlp several times.
+    pub(crate) stream_check: Arc<Mutex<()>>,
+    /// One permit for each poster frame being made.
+    pub(crate) posters: Arc<Semaphore>,
 }
 
 impl ApiState {
@@ -86,6 +96,8 @@ impl ApiState {
             public_host,
             services,
             events: EventBus::new(CAPACITY),
+            stream_check: Arc::default(),
+            posters: Arc::new(Semaphore::new(MAX_POSTERS)),
         }
     }
 
@@ -478,10 +490,27 @@ fn is_foreign(headers: &HeaderMap) -> bool {
     origin_host.is_none() || origin_host != host
 }
 
-/// Refuses state changes from other sites, whatever a proxy in front lets through (D-20).
+/// Whether a path is the API's, rather than a page of the Web UI.
+fn is_api_path(path: &str) -> bool {
+    path == "/api" || path.starts_with("/api/")
+}
+
+/// Returns whether a browser says that a page of another site made the request. It says so on
+/// every request, reads included, which carry no `Origin`. The CLI says nothing.
+fn is_cross_site(headers: &HeaderMap) -> bool {
+    headers
+        .get(FETCH_SITE)
+        .is_some_and(|site| site != "same-origin" && site != "none")
+}
+
+/// Refuses state changes from other sites, whatever a proxy in front lets through (D-20), and
+/// their reads of the API, as some reads run yt-dlp or ffmpeg. Pages stay open to links.
 async fn reject_foreign_origin(request: Request, next: Next) -> Response {
     let changes_state = !matches!(*request.method(), Method::GET | Method::HEAD);
-    if changes_state && is_foreign(request.headers()) {
+    let headers = request.headers();
+    let is_refused = (changes_state && is_foreign(headers))
+        || (is_api_path(request.uri().path()) && is_cross_site(headers));
+    if is_refused {
         return ApiError::new(StatusCode::FORBIDDEN, "forbidden", "foreign origin").into_response();
     }
     next.run(request).await
@@ -529,9 +558,8 @@ async fn reject_unknown_host(
 /// with the Web UI.
 async fn unknown_route(method: Method, uri: Uri) -> Response {
     let path = uri.path();
-    let is_api = path == "/api" || path.starts_with("/api/");
     let is_read = matches!(method, Method::GET | Method::HEAD);
-    if is_api || !is_read {
+    if is_api_path(path) || !is_read {
         return ApiError::not_found().into_response();
     }
     crate::ui::respond(path)
