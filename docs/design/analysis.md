@@ -157,8 +157,7 @@ its outbox row, so a crash can neither lose nor duplicate an alert (D-25).
 The segment alignment of measured-facts section 4.7 (1):
 
 1. Cut the current cycle into 60-second windows at 30-second steps.
-2. Search each in the previous version's cycle, extended by one window either side for the seam,
-   and in each older one while it has no match.
+2. Search each in the previous version's cycle, extended by one window either side for the seam.
    The period is the one tracking follows, when the version's own is within 5 s of it: a version
    measured across a skip keeps a period that is off by the skip.
 3. Every match votes for a `shift = t_new − t_old`, and for the difference of level there, as the
@@ -177,18 +176,23 @@ The segment alignment of measured-facts section 4.7 (1):
    A shift held for under 5 minutes in all is dropped and the path found again, because repeated
    material that replaces something matches its other plays for as long as it lasts.
    Shifts within 3 s are one region.
-6. Move each edge to the middle of a silence within 5 s, where videos change. Elsewhere edges are
+6. Search each region that is left and lasts 45 s or more again, by itself: in all of the previous version, then in each
+   older one, the newest first. This takes steps 1 to 5 with 30-second windows at 10-second steps, and a shift
+   needs to hold for 45 s only. What one version explains is not searched in the next. A match is
+   refused when more than 10% of its seconds speak against it, as another recording of the same song matches in most
+   places ([history matching](history-matching.md#another-recording-of-a-song)).
+7. Move each edge to the middle of a silence within 5 s, where videos change. Elsewhere edges are
    good to about 2 s.
-7. Keep the heaviest chain of existing regions that follows the old order without overlapping.
+8. Keep the heaviest chain of existing regions that follows the old order without overlapping.
    The rest are copies, such as repeated material placed in front of an addition, and count
    as inserted. Shift changes are taken along this chain.
-8. Classify:
+9. Classify:
 
 | Class | Rule |
 | --- | --- |
 | existing | Stable match in the previous version. |
-| revival | No stable match in the previous version; stable match in an older one. |
-| known | Overlaps a registered known clip. |
+| known | Found in the previous version by the second search only, or overlaps a registered known clip. |
+| revival | Found in an older version, and nowhere in the previous one. |
 | new | No stable match anywhere. |
 | deleted | Region of the previous version with no counterpart. |
 | no data | Silence or a recording gap between different shifts. Never counted as inserted (D-05). |
@@ -196,8 +200,8 @@ The segment alignment of measured-facts section 4.7 (1):
 A deletion is reported from 20 s on, or from 60 s when nothing was inserted. A skip of playback looks just
 like a short deletion, so one is left to the checks, which then fail and have the next cycle decide.
 
-The silences inside new regions are reported as video boundaries, as one region can join several
-videos (FR-N13, D-31). Silences within 5 s of a region's edge belong to the edge.
+The silences inside new, revival and known regions are reported as video boundaries, as one region can join
+several videos (FR-N13, D-31). An edge between two such regions is one already. Silences within 5 s of a region's edge belong to the edge.
 
 The window search and the comparison of each candidate are rayon-parallel, the search with one FFT
 plan per thread.

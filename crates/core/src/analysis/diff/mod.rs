@@ -1,7 +1,8 @@
 //! Comparing a cycle against stored versions, and checking the answer (FR-N5, FR-N8).
 //!
 //! A search finds the shifts at which the versions play, [`align`] cuts the cycle into stretches
-//! at them, and what is left is new.
+//! at them, and what is left is new. The previous version comes first. What it leaves is then
+//! searched for in all of it, wherever it plays, and in each older version (FR-N5).
 
 use super::ncc::{Correlator, MIN_REFERENCE_DEVIATION};
 use super::period::clusters;
@@ -22,6 +23,18 @@ const SILENCE_CHECK: &str = "silences recur at the matched shift";
 const SILENCE_REACH: f64 = 3.5;
 /// Share of silences that may be missing, as level around them can differ between versions.
 const SILENCE_TOLERANCE: f64 = 0.1;
+
+/// The second search reads shorter windows, at smaller steps, as it looks for single videos. In
+/// seconds.
+const SEARCH_WINDOW: f64 = 30.0;
+const SEARCH_STEP: f64 = 10.0;
+/// Shorter matches are chance or a jingle, and stay new, in seconds.
+const MIN_SEARCHED_SECONDS: f64 = 45.0;
+/// Another recording of the same song matches in most places, but not in all. This share of the
+/// blocks of a match may differ: the same audio has under 0.03, and another recording from 0.16.
+const MAX_SEARCHED_AGAINST: f64 = 0.1;
+/// New audio shorter than this beside a match is its blurred edge, in seconds.
+const MIN_LEFT_SECONDS: f64 = 10.0;
 
 /// Comparison parameters.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -95,9 +108,9 @@ pub struct KnownClip {
 pub enum RegionClass {
     /// In the previous version.
     Existing,
-    /// Not in the previous version, but in an older one.
+    /// Nowhere in the previous version, but in an older one.
     Revival,
-    /// Overlaps a registered clip.
+    /// Out of its order in the previous version, or a registered clip.
     Known,
     /// Found nowhere.
     New,
@@ -149,7 +162,7 @@ pub struct Diff {
     pub regions: Vec<Region>,
     /// Changes of shift along the regions that keep the previous version's order.
     pub shift_changes: Vec<f64>,
-    /// Silences inside new regions, in time order. One region can join several videos, and
+    /// Silences inside new, revival and known regions, in time order. One region can join several videos, and
     /// which ones belong together is a person's call (FR-N13).
     pub video_boundaries: Vec<f64>,
     /// The checks of FR-N8.
@@ -159,7 +172,6 @@ pub struct Diff {
 /// Where one window of the cycle matched.
 #[derive(Debug, Clone, Copy)]
 struct Found {
-    version: usize,
     shift: f64,
     /// How much higher the level of the cycle is there.
     gain: f64,
@@ -175,20 +187,28 @@ pub fn compare(
     known: &[KnownClip],
     config: &DiffConfig,
 ) -> Diff {
-    let votes = match_windows(current, start, period, versions, config);
-    let alignment = Alignment {
-        current,
-        start,
-        period,
-        versions,
-        shift_tolerance: config.shift_tolerance,
-        min_seconds: config.min_shift_seconds,
-    };
-    let classified: Vec<Region> = alignment
-        .segments(&votes)
+    let in_order = versions.first().map_or_else(
+        || {
+            vec![Segment {
+                state: State::Unmatched,
+                start,
+                end: start + period,
+            }]
+        },
+        |previous| align(current, start, period, previous, config, 1.0),
+    );
+    let mut classified: Vec<Region> = in_order
         .iter()
-        .map(|segment| classify(segment, versions, known))
+        .map(|segment| classify(segment, versions.first(), known))
         .collect();
+    for (age, version) in versions.iter().enumerate() {
+        let class = if age == 0 {
+            RegionClass::Known
+        } else {
+            RegionClass::Revival
+        };
+        classified = search_new(&classified, current, version, class, config);
+    }
     let refined = snap_edges(&classified, current, config);
     let regions = mark_moved(&refined, versions);
     let shift_changes = shift_changes(&regions, versions);
@@ -220,7 +240,7 @@ pub fn compare(
         ),
     ];
     checks.extend(silences_recur(&regions, current, versions));
-    let video_boundaries = boundaries_inside_new(&regions, current);
+    let video_boundaries = boundaries_inside_added(&regions, current);
     let mut regions = with_match_starts(&regions, versions);
     regions.extend(deleted);
     Diff {
@@ -229,6 +249,104 @@ pub fn compare(
         video_boundaries,
         checks,
     }
+}
+
+/// Cuts a stretch of `current` by what plays in `version`.
+fn align(
+    current: &Prepared,
+    start: f64,
+    period: f64,
+    version: &VersionCycle<'_>,
+    config: &DiffConfig,
+    max_against: f64,
+) -> Vec<Segment> {
+    let votes = match_windows(current, start, period, version, config);
+    Alignment {
+        current,
+        start,
+        period,
+        version: *version,
+        shift_tolerance: config.shift_tolerance,
+        min_seconds: config.min_shift_seconds,
+        max_against,
+    }
+    .segments(&votes)
+}
+
+/// Searches each new region by itself in all of `version`, and gives what is found there `class`.
+fn search_new(
+    regions: &[Region],
+    current: &Prepared,
+    version: &VersionCycle<'_>,
+    class: RegionClass,
+    config: &DiffConfig,
+) -> Vec<Region> {
+    let config = DiffConfig {
+        window: SEARCH_WINDOW,
+        step: SEARCH_STEP,
+        min_shift_seconds: MIN_SEARCHED_SECONDS,
+        ..*config
+    };
+    let mut searched = Vec::with_capacity(regions.len());
+    for region in regions {
+        let length = region.end - region.start;
+        if region.class != RegionClass::New || length < MIN_SEARCHED_SECONDS {
+            searched.push(*region);
+            continue;
+        }
+        let found = align(
+            current,
+            region.start,
+            length,
+            version,
+            &config,
+            MAX_SEARCHED_AGAINST,
+        );
+        let is_match = |segment: &Segment| matches!(segment.state, State::Matched { .. });
+        if !found.iter().any(is_match) {
+            searched.push(*region);
+            continue;
+        }
+        let pieces = without_short_ends(&found);
+        searched.extend(pieces.iter().map(|segment| Region {
+            class: match segment.state {
+                State::Matched { .. } => class,
+                State::Unmatched => RegionClass::New,
+                State::NoData => RegionClass::NoData,
+            },
+            ..classify(segment, Some(version), &[])
+        }));
+    }
+    searched
+}
+
+/// Gives unmatched audio at either end that is too short to be a video to the match beside it.
+fn without_short_ends(segments: &[Segment]) -> Vec<Segment> {
+    let is_short = |segment: &Segment| {
+        segment.state == State::Unmatched && segment.end - segment.start < MIN_LEFT_SECONDS
+    };
+    let mut kept = segments.to_vec();
+    if let [first, second, ..] = kept[..]
+        && is_short(&first)
+    {
+        kept.remove(0);
+        kept[0] = Segment {
+            start: first.start,
+            ..second
+        };
+    }
+    if let [.., second, last] = kept[..]
+        && is_short(&last)
+    {
+        kept.pop();
+        if let Some(end) = kept.last_mut() {
+            *end = Segment {
+                end: last.end,
+                ..second
+            };
+        }
+    }
+    kept
 }
 
 /// Sets where each region starts in its version from its shift, as moving an edge leaves the
@@ -261,11 +379,11 @@ fn silences_inside(region: &Region, current: &Prepared) -> Vec<f64> {
         .collect()
 }
 
-/// Reports the silences inside new regions.
-fn boundaries_inside_new(regions: &[Region], current: &Prepared) -> Vec<f64> {
+/// Reports the silences inside added regions. An edge between two of them is a boundary already.
+fn boundaries_inside_added(regions: &[Region], current: &Prepared) -> Vec<f64> {
     regions
         .iter()
-        .filter(|region| region.class == RegionClass::New)
+        .filter(|region| region.class != RegionClass::Existing && is_inserted(region))
         .flat_map(|region| silences_inside(region, current))
         .collect()
 }
@@ -360,12 +478,12 @@ fn check(name: &str, expected: f64, actual: f64, tolerance: f64) -> SelfCheck {
     }
 }
 
-/// Finds the best match of each window, in the latest version that has one.
+/// Finds the best match of each window in a version.
 fn match_windows(
     current: &Prepared,
     start: f64,
     period: f64,
-    versions: &[VersionCycle<'_>],
+    version: &VersionCycle<'_>,
     config: &DiffConfig,
 ) -> Vec<Found> {
     let length = current.samples(config.window);
@@ -380,15 +498,7 @@ fn match_windows(
             {
                 return None;
             }
-            versions.iter().enumerate().find_map(|(version, cycle)| {
-                let (shift, gain) =
-                    best_in_version(correlator, current, at, length, time, cycle, config)?;
-                Some(Found {
-                    version,
-                    shift,
-                    gain,
-                })
-            })
+            best_in_version(correlator, current, at, length, time, version, config)
         })
         .flatten()
         .collect()
@@ -407,15 +517,16 @@ pub(super) fn stretches_that_differ(
         current: data,
         start: range.start,
         period,
-        versions: &[VersionCycle {
+        version: VersionCycle {
             id: 0,
             data,
             // A little wider, so that rounding cannot wrap its first moment to its end.
             start: range.start - lag - 1.0,
             period: period + 2.0,
-        }],
+        },
         shift_tolerance: 0.0,
         min_seconds: 0.0,
+        max_against: 1.0,
     };
     alignment
         .segments_at(lag, gains)
@@ -435,7 +546,7 @@ fn best_in_version(
     time: f64,
     cycle: &VersionCycle<'_>,
     config: &DiffConfig,
-) -> Option<(f64, f64)> {
+) -> Option<Found> {
     let data = cycle.data;
     let first = data.index_of((cycle.start - config.window).max(data.start_time))?;
     let last = data
@@ -454,7 +565,10 @@ fn best_in_version(
     }
     let position = data.time_of(first + offset);
     let gain = current.stats(at, length).0 - data.stats(first + offset, length).0;
-    Some(((time - position).rem_euclid(cycle.period), gain))
+    Some(Found {
+        shift: (time - position).rem_euclid(cycle.period),
+        gain,
+    })
 }
 
 fn circular_distance(a: f64, b: f64, period: f64) -> f64 {
@@ -477,7 +591,7 @@ fn snap_edges(regions: &[Region], current: &Prepared, config: &DiffConfig) -> Ve
     snapped
 }
 
-fn classify(segment: &Segment, versions: &[VersionCycle<'_>], known: &[KnownClip]) -> Region {
+fn classify(segment: &Segment, version: Option<&VersionCycle<'_>>, known: &[KnownClip]) -> Region {
     let (start, end) = (segment.start, segment.end);
     let plain = |class| Region {
         class,
@@ -489,14 +603,10 @@ fn classify(segment: &Segment, versions: &[VersionCycle<'_>], known: &[KnownClip
         moved: false,
     };
     match segment.state {
-        State::Matched { version, shift } => Region {
+        State::Matched { shift } => Region {
             shift: Some(shift),
-            version: Some(versions[version].id),
-            ..plain(if version == 0 {
-                RegionClass::Existing
-            } else {
-                RegionClass::Revival
-            })
+            version: version.map(|cycle| cycle.id),
+            ..plain(RegionClass::Existing)
         },
         State::NoData => plain(RegionClass::NoData),
         State::Unmatched if overlaps_known(start, end, known) => plain(RegionClass::Known),

@@ -22,6 +22,26 @@ const LONG_SLIP_SECONDS: f64 = 44.2;
 /// A stretch of a cycle, in seconds from its start.
 pub type Stretch = (f64, f64);
 
+/// Where added audio comes from, which decides its class.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    /// It never played before.
+    New,
+    /// It plays elsewhere in the old version.
+    OldVersion,
+    /// It played in a version before the old one.
+    OlderVersion,
+}
+
+/// A stretch that only the new version plays, in its own time.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Added {
+    /// Where it plays.
+    pub stretch: Stretch,
+    /// Where it comes from.
+    pub origin: Origin,
+}
+
 /// What happens between the old version and the new one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -52,6 +72,14 @@ pub enum Kind {
     RepeatedInsertion,
     /// A second play of a video that the cycle already has.
     CopiedVideo,
+    /// A video of a version before the old one returns.
+    ReturningVideo,
+    /// One more play of a video that the cycle has in three places.
+    RecurringVideo,
+    /// The same, right before a new video.
+    RecurringBeforeNew,
+    /// The same, between two new videos.
+    RecurringInsideNew,
     /// Two videos make way for one of another length.
     Replacement,
     /// A stretch of 60 s replaced inside a video.
@@ -70,7 +98,7 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order of the report.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 23] = [
         Self::Unchanged,
         Self::UnchangedLouder,
         Self::UnchangedNoisy,
@@ -84,6 +112,10 @@ impl Kind {
         Self::InsertionOfThree,
         Self::RepeatedInsertion,
         Self::CopiedVideo,
+        Self::ReturningVideo,
+        Self::RecurringVideo,
+        Self::RecurringBeforeNew,
+        Self::RecurringInsideNew,
         Self::Replacement,
         Self::EqualLength60,
         Self::EqualLength90,
@@ -129,8 +161,10 @@ pub struct Case {
     pub old: Vec<f32>,
     /// One cycle of the new version.
     pub new: Vec<f32>,
-    /// What only the new version plays, in its own time.
-    pub added: Vec<Stretch>,
+    /// One cycle of the version before the old one, when it matters.
+    pub older: Option<Vec<f32>>,
+    /// What only the new version plays there.
+    pub added: Vec<Added>,
     /// What only the old version plays, in its own time.
     pub removed: Vec<Stretch>,
     /// Where the playlist changed, in the new version's time. Empty when it did not.
@@ -141,7 +175,8 @@ pub struct Case {
 #[derive(Default)]
 struct Edit {
     new: Vec<f32>,
-    added: Vec<Stretch>,
+    older: Option<Vec<f32>>,
+    added: Vec<Added>,
     removed: Vec<Stretch>,
     changed_at: Vec<Stretch>,
 }
@@ -152,10 +187,14 @@ impl Edit {
     }
 
     fn add(&mut self, values: &[f32]) {
+        self.add_from(Origin::New, values);
+    }
+
+    fn add_from(&mut self, origin: Origin, values: &[f32]) {
         let start = seconds(self.new.len());
         self.new.extend_from_slice(values);
         let stretch = (start, seconds(self.new.len()));
-        self.added.push(stretch);
+        self.added.push(Added { stretch, origin });
         self.changed_at.push(stretch);
     }
 
@@ -179,6 +218,7 @@ impl Edit {
             kind,
             old,
             new: edit.new,
+            older: edit.older,
             added: edit.added,
             removed: edit.removed,
             changed_at: edit.changed_at,
@@ -271,8 +311,40 @@ pub fn case(kind: Kind, seed: u64) -> Case {
         Kind::CopiedVideo => {
             let place = starts[index + 15];
             edit.keep(&values[..place]);
-            edit.add(&values[at..next]);
+            edit.add_from(Origin::OldVersion, &values[at..next]);
             edit.keep(&values[place..]);
+        }
+        Kind::ReturningVideo => {
+            let video = song(&mut generator, SONG_SECONDS);
+            let place = starts[index + 9];
+            edit.older = Some([&values[..place], &video, &values[place..]].concat());
+            edit.keep(&values[..at]);
+            edit.add_from(Origin::OlderVersion, &video);
+            edit.keep(&values[at..]);
+        }
+        Kind::RecurringVideo | Kind::RecurringBeforeNew | Kind::RecurringInsideNew => {
+            let clip = song(&mut generator, SONG_SECONDS);
+            let places = [index + 5, index + 10, index + 15].map(|place| starts[place]);
+            let old = [
+                &values[..places[0]],
+                &clip,
+                &values[places[0]..places[1]],
+                &clip,
+                &values[places[1]..places[2]],
+                &clip,
+                &values[places[2]..],
+            ]
+            .concat();
+            edit.keep(&old[..at]);
+            if kind == Kind::RecurringInsideNew {
+                edit.add(&song(&mut generator, SONG_SECONDS));
+            }
+            edit.add_from(Origin::OldVersion, &clip);
+            if kind != Kind::RecurringVideo {
+                edit.add(&song(&mut generator, SONG_SECONDS));
+            }
+            edit.keep(&old[at..]);
+            return edit.finish(kind, old);
         }
         Kind::Replacement => {
             edit.keep(&values[..at]);
@@ -336,10 +408,11 @@ mod tests {
         for kind in Kind::ALL.into_iter().filter(|kind| kind.is_change()) {
             let case = case(kind, 1);
 
+            let added: Vec<Stretch> = case.added.iter().map(|added| added.stretch).collect();
             let change = seconds(case.new.len()) - seconds(case.old.len());
 
             assert!(
-                (total(&case.added) - total(&case.removed) - change).abs() < 1e-6,
+                (total(&added) - total(&case.removed) - change).abs() < 1e-6,
                 "{kind:?}"
             );
         }

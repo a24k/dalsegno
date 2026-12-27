@@ -1,9 +1,9 @@
 //! Running the analysis on a case, the way a pass of the service does, and judging the result.
 
 use crate::audio::{Generator, RATE, recorded, seconds};
-use crate::cases::{Case, Stretch};
+use crate::cases::{Added, Case, Origin, Stretch};
 use dalsegno_core::analysis::{
-    Diff, DiffConfig, PeriodConfig, PeriodEstimate, Prepared, RegionClass, Series, Signal,
+    Diff, DiffConfig, PeriodConfig, PeriodEstimate, Prepared, Region, RegionClass, Series, Signal,
     TrackConfig, VersionCycle, compare, detect_signals, estimate_period, lag_bounds, summarise,
     track,
 };
@@ -16,6 +16,8 @@ const NEW_PLAYS: usize = 4;
 const OLD_CYCLE_CLEARANCE: f64 = 660.0;
 /// A signal this close to a change belongs to it, as its edges are good to a window either side.
 const SIGNAL_REACH: f64 = 120.0;
+/// Lags this close are one, in seconds.
+const SAME_LAG: f64 = 1.0;
 
 /// Seconds of audio reported and really there.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -39,6 +41,8 @@ pub struct Outcome {
     pub false_regions: usize,
     /// New audio.
     pub added: Overlap,
+    /// Added audio that is reported with the class of where it comes from, in seconds.
+    pub classed: f64,
     /// Deleted audio.
     pub removed: Overlap,
     /// How far the edges of found additions are off, in seconds.
@@ -69,23 +73,47 @@ pub fn run(case: &Case, seed: u64) -> Outcome {
         .map(|(start, _)| *start)
         .min_by(f64::total_cmp)
         .unwrap_or(change);
-    let versions = [VersionCycle {
+    let mut versions = vec![VersionCycle {
         id: 1,
         data: &data,
         start: detected - old_period - OLD_CYCLE_CLEARANCE,
         period: old_period,
     }];
+    let older = case.older.as_deref().map(|cycle| older(cycle, seed));
+    versions.extend(older.as_ref().map(|(data, period)| VersionCycle {
+        id: 2,
+        data,
+        start: OLD_CYCLE_CLEARANCE,
+        period: *period,
+    }));
     let diff = compare(&data, start, period, &versions, &[], &config);
     let place =
         |stretches: &[Stretch]| occurrences(stretches, change, new_period, start..start + period);
-    let outcome = judge(&diff, &place(&case.added), &case.removed, old_period);
+    let added: Vec<Stretch> = case.added.iter().map(|added| added.stretch).collect();
+    let outcome = judge(&diff, &place(&added), &case.removed, old_period);
+    let classed = case
+        .added
+        .iter()
+        .map(|Added { stretch, origin }| classed(&diff, &place(&[*stretch]), *origin))
+        .sum();
     let (is_signalled, false_signals) = judge_signals(&signals, case, change);
     Outcome {
+        classed,
         is_signalled,
         false_signals,
         period_error: estimated.map(|period| (period - new_period).abs()),
         ..outcome
     }
+}
+
+/// The version before the old one, recorded on its own, and its period.
+fn older(cycle: &[f32], seed: u64) -> (Prepared, f64) {
+    let mut generator = Generator::new(seed ^ 0x5A5A);
+    let values = (0..OLD_PLAYS)
+        .flat_map(|_| recorded(cycle, &mut generator, false, false))
+        .collect();
+    let data = Prepared::new(&Series::complete(0.0, RATE, values));
+    (data, seconds(cycle.len()))
 }
 
 /// The old version twice and then the new one, with each play recorded on its own.
@@ -215,14 +243,36 @@ fn judge(diff: &Diff, added: &[Stretch], removed: &[Stretch], old_period: f64) -
     }
 }
 
+/// Seconds of `added` that are reported with the class its origin asks for. A copy is right as
+/// known material and as a region out of order alike.
+fn classed(diff: &Diff, added: &[Stretch], origin: Origin) -> f64 {
+    let is_right = |region: &&Region| match origin {
+        Origin::New => region.class == RegionClass::New,
+        Origin::OldVersion => region.class == RegionClass::Known || region.moved,
+        Origin::OlderVersion => region.class == RegionClass::Revival,
+    };
+    let right: Vec<Stretch> = diff
+        .regions
+        .iter()
+        .filter(is_right)
+        .map(|region| (region.start, region.end))
+        .collect();
+    overlap(&right, added).shared
+}
+
 /// Where signals lie. A lost track only widens the search, so it is no signal here, as in the
-/// service.
+/// service. Nor is a lag that comes back after repeated material, as it was signalled before.
 fn raised(signals: &[Signal]) -> Vec<Stretch> {
     let window = TrackConfig::default().window;
+    let mut settled: Vec<f64> = Vec::new();
     signals
         .iter()
         .filter_map(|signal| match signal {
-            Signal::LagShift { start, .. } => Some((*start, *start)),
+            Signal::LagShift { start, delta, .. } => {
+                let is_known = settled.iter().any(|lag| (lag - delta).abs() <= SAME_LAG);
+                settled.push(*delta);
+                (!is_known).then_some((*start, *start))
+            }
             Signal::Unmatched { start, end } => Some((*start, *end + window)),
             Signal::LostTrack { .. } => None,
         })
@@ -248,7 +298,6 @@ fn judge_signals(signals: &[Signal], case: &Case, change: f64) -> (Option<bool>,
 mod tests {
     use super::*;
     use crate::cases::{Kind, case};
-    use dalsegno_core::analysis::Region;
 
     fn region(class: RegionClass, start: f64, end: f64) -> Region {
         Region {
@@ -299,6 +348,19 @@ mod tests {
         let outcome = judge(&result, &[(100.0, 200.0)], &[], 1_000.0);
 
         assert_eq!((outcome.additions_found, outcome.false_regions), (0, 1));
+    }
+
+    #[test]
+    fn added_audio_counts_only_under_the_class_of_its_origin() {
+        let result = diff(vec![
+            region(RegionClass::Known, 100.0, 160.0),
+            region(RegionClass::New, 160.0, 200.0),
+        ]);
+        let seconds = |origin| classed(&result, &[(100.0, 200.0)], origin);
+
+        assert_eq!(seconds(Origin::OldVersion), 60.0);
+        assert_eq!(seconds(Origin::New), 40.0);
+        assert_eq!(seconds(Origin::OlderVersion), 0.0);
     }
 
     #[test]

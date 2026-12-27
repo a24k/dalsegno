@@ -24,6 +24,7 @@ const LATEST_START: f64 = 12_642_615.054_512;
 const HOURS_BEFORE_INSERTION: f64 = 32.0;
 /// These hours include the whole of the insertion.
 const HOURS_AFTER_INSERTION: f64 = 33.0;
+const INITIAL_PERIOD: f64 = 38_910.0;
 const VERSION_1024_PERIOD: f64 = 37_649.07;
 const AFTER_INSERTION_PERIOD: f64 = 38_376.7;
 const VERSION_1031_PERIOD: f64 = 42_244.7;
@@ -77,7 +78,7 @@ fn initial_version_period() {
 
     let data = prepare(0.0, &values[..(48.0 * HOUR * RATE) as usize]);
 
-    assert_near(period_of(&data), 38_910.0, 1.0);
+    assert_near(period_of(&data), INITIAL_PERIOD, 1.0);
 }
 
 #[test]
@@ -198,13 +199,14 @@ fn comparison_finds_both_additions_of_10_31() {
         .map(|region| region.end - region.start)
         .sum();
     assert_near(deleted, DELETED_FOR_ADDITION_B, 15.0);
-    assert_eq!(
-        diff.video_boundaries.len(),
-        1,
-        "{:?}",
-        diff.video_boundaries
-    );
-    assert_near(diff.video_boundaries[0], VIDEO_BOUNDARY_IN_B, 1.0);
+    // The first video of the two plays in the previous version too, which cuts them apart.
+    assert!(diff.video_boundaries.is_empty());
+    let copy = diff
+        .regions
+        .iter()
+        .find(|region| region.class == RegionClass::Known)
+        .expect("the first video of addition B");
+    assert_near(copy.end, VIDEO_BOUNDARY_IN_B, 1.0);
     assert!(diff.checks.iter().all(|check| check.passed));
     assert_eq!(diff.checks.len(), 3);
     assert!(
@@ -226,6 +228,49 @@ fn comparison_finds_both_additions_of_10_31() {
     assert_eq!(
         false_regions,
         Vec::<&dalsegno_core::analysis::Region>::new()
+    );
+}
+
+// The initial version plays the same song as part of addition B, in another recording.
+#[test]
+fn another_recording_of_a_song_is_no_revival() {
+    require_fixtures!();
+    let newer = envelope("env-1031.npy").expect("env-1031.npy");
+    let older = envelope("env-recent.npy").expect("env-recent.npy");
+    let Some(initial) = envelope("env.npy") else {
+        return;
+    };
+    let current = prepare(LATEST_START, &newer);
+    let previous = prepare(RECENT_START, &older);
+    let initial = prepare(0.0, &initial[..(48.0 * HOUR * RATE) as usize]);
+    let config = DiffConfig::default();
+    let last_cycle = |id, data, period| VersionCycle {
+        id,
+        data,
+        start: Prepared::end_time(data) - period - config.window,
+        period,
+    };
+    let versions = [
+        last_cycle(2, &previous, AFTER_INSERTION_PERIOD),
+        last_cycle(1, &initial, INITIAL_PERIOD),
+    ];
+    let start = current.end_time() - VERSION_1031_PERIOD - config.window;
+
+    let diff = compare(
+        &current,
+        start,
+        VERSION_1031_PERIOD,
+        &versions,
+        &[],
+        &config,
+    );
+
+    assert!(
+        diff.regions
+            .iter()
+            .all(|region| region.class != RegionClass::Revival),
+        "{:?}",
+        diff.regions
     );
 }
 
@@ -554,7 +599,7 @@ fn tracking_an_unchanged_cycle_of_the_initial_version_signals_nothing() {
     };
     let data = prepare(0.0, &values[..(48.0 * HOUR * RATE) as usize]);
 
-    let found = signals_in_last_cycle(&data, 38_910.0, data.end_time());
+    let found = signals_in_last_cycle(&data, INITIAL_PERIOD, data.end_time());
 
     assert_eq!(found, (Vec::new(), 0));
 }
