@@ -4,6 +4,7 @@
 //! stale item, so the folder is built under a dot-directory and renamed into place.
 
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::fs;
 use std::io;
 use std::os::unix::fs::{PermissionsExt, chown};
@@ -55,6 +56,9 @@ pub enum TransferError {
     /// The target lies outside the library.
     #[error("the target {0} is outside the library")]
     OutsideLibrary(PathBuf),
+    /// The temporary directory is a link or a file, which could lead the export elsewhere.
+    #[error("{0} is not a plain directory, so nothing is written there")]
+    UnsafeTemporary(PathBuf),
     /// Something else is at the target, and it is never overwritten.
     #[error("{0} already exists and differs from this export")]
     TargetDiffers(PathBuf),
@@ -91,11 +95,7 @@ pub fn transfer(job: &Transfer) -> Result<TransferOutcome, TransferError> {
             Err(TransferError::TargetDiffers(job.target.clone()))
         };
     }
-    let temporary = library.join(TEMPORARY_DIRECTORY).join(name);
-    if temporary.exists() {
-        fs::remove_dir_all(&temporary)?;
-    }
-    fs::create_dir_all(&temporary)?;
+    let temporary = empty_temporary(&library, name)?;
     for file in wanted.keys() {
         fs::copy(job.source.join(file), temporary.join(file))?;
         fs::File::open(temporary.join(file))?.sync_all()?;
@@ -116,6 +116,27 @@ pub fn transfer(job: &Transfer) -> Result<TransferOutcome, TransferError> {
         job.ownership,
     )?;
     Ok(TransferOutcome::Moved)
+}
+
+/// Makes an empty folder for `name` under the temporary directory, in place of any leftover.
+/// Others may write to the library, so a link planted there is refused rather than followed.
+fn empty_temporary(library: &Path, name: &OsStr) -> Result<PathBuf, TransferError> {
+    let parent = library.join(TEMPORARY_DIRECTORY);
+    match fs::symlink_metadata(&parent) {
+        Ok(found) if found.is_dir() => {}
+        Ok(_) => return Err(TransferError::UnsafeTemporary(parent)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => fs::create_dir(&parent)?,
+        Err(error) => return Err(error.into()),
+    }
+    let folder = parent.join(name);
+    match fs::symlink_metadata(&folder) {
+        Ok(found) if found.is_dir() => fs::remove_dir_all(&folder)?,
+        Ok(_) => fs::remove_file(&folder)?,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    fs::create_dir(&folder)?;
+    Ok(folder)
 }
 
 /// Returns the deepest part of `path` that exists, so it can be checked before anything is made.
@@ -264,6 +285,40 @@ mod tests {
         transfer(&job).unwrap();
 
         assert!(!job.target.join("stale.mp4").exists());
+    }
+
+    #[test]
+    fn a_temporary_directory_that_is_a_link_is_refused_and_not_followed() {
+        let Fixture { job, _root } = fixture();
+        let elsewhere = job.library.parent().unwrap().join("elsewhere");
+        fs::create_dir_all(elsewhere.join("Example")).unwrap();
+        fs::write(elsewhere.join("Example/keep.txt"), b"kept").unwrap();
+        std::os::unix::fs::symlink(&elsewhere, job.library.join(TEMPORARY_DIRECTORY)).unwrap();
+
+        assert!(matches!(
+            transfer(&job),
+            Err(TransferError::UnsafeTemporary(_))
+        ));
+        assert_eq!(
+            fs::read(elsewhere.join("Example/keep.txt")).unwrap(),
+            b"kept"
+        );
+        assert!(!job.target.exists());
+    }
+
+    #[test]
+    fn a_link_in_place_of_the_temporary_folder_is_removed_and_not_followed() {
+        let Fixture { job, _root } = fixture();
+        let elsewhere = job.library.parent().unwrap().join("elsewhere");
+        fs::create_dir_all(&elsewhere).unwrap();
+        fs::write(elsewhere.join("keep.txt"), b"kept").unwrap();
+        let temporary = job.library.join(TEMPORARY_DIRECTORY);
+        fs::create_dir_all(&temporary).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, temporary.join("Example")).unwrap();
+
+        assert_eq!(transfer(&job).unwrap(), TransferOutcome::Moved);
+        assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 1);
+        assert!(job.target.join("Example.mp4").is_file());
     }
 
     #[test]
