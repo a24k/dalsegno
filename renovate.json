@@ -1,6 +1,11 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended", ":semanticCommitTypeAll(chore)"],
+  "extends": [
+    "config:recommended",
+    ":semanticCommitTypeAll(chore)",
+    "docker:pinDigests",
+    "helpers:pinGitHubActionDigestsToSemver"
+  ],
   "timezone": "Asia/Tokyo",
   "minimumReleaseAge": "3 days",
   "lockFileMaintenance": {
@@ -29,6 +34,11 @@
   ],
   "packageRules": [
     {
+      "description": "The compose example follows a release line of this image",
+      "matchManagers": ["docker-compose"],
+      "pinDigests": false
+    },
+    {
       "description": "Minor and patch updates of the crates in one PR",
       "matchManagers": ["cargo"],
       "matchUpdateTypes": ["minor", "patch"],
@@ -44,13 +54,20 @@
       "description": "Minor, patch and digest updates of the GitHub Actions in one PR",
       "matchManagers": ["github-actions"],
       "matchUpdateTypes": ["minor", "patch", "digest"],
-      "groupName": "GitHub Actions minor and patch"
+      "groupName": "GitHub Actions minor and patch",
+      "schedule": ["before 9am on monday"]
     },
     {
       "description": "Minor, patch and digest updates of the base images in one PR",
       "matchManagers": ["dockerfile"],
       "matchUpdateTypes": ["minor", "patch", "digest"],
       "groupName": "base images minor and patch"
+    },
+    {
+      "description": "A rebuilt base image brings Debian's security fixes, and the registry may not date it",
+      "matchManagers": ["dockerfile"],
+      "matchUpdateTypes": ["digest"],
+      "minimumReleaseAge": null
     },
     {
       "description": "Rust in one PR: the toolchain of CI and development, and the image that builds",

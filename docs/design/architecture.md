@@ -165,6 +165,10 @@ The work area is on local disk, and finished output is transferred to the NAS li
   next patch release, and merging that publishes the image, which Watchtower or existing GitOps
   swaps in (D-32). If URL resolution starts failing before then, the stream enters `error` and the
   notification suggests that update.
+- **Inputs of the build:** yt-dlp and Deno are checked against the checksums published with their
+  releases, in the build for the image's architecture. That catches a damaged or swapped download,
+  not a compromised release. Base images and GitHub Actions are pinned by digest, and Renovate
+  raises the digests, so a security fix in Debian arrives as a pull request.
 - **Image:** a tag `v1.2.3` runs CD, which runs all of CI and then publishes
   `ghcr.io/a24k/dalsegno` as `1.2.3`, `1.2` and `latest`. The tag must match `Cargo.toml`. A tag
   `v1.2.3-rc.1` publishes only `1.2.3-rc.1`. The merge of a pull request that raises the version

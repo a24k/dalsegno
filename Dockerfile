@@ -1,14 +1,14 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # One image: the service and the commands it runs (see docs/design/architecture.md).
 
-FROM node:26-trixie-slim AS web
+FROM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web ./
 RUN npm run build
 
-FROM rust:1.100-slim-trixie AS build
+FROM rust:1.100-slim-trixie@sha256:ad7ede69a91f2774ba938f9beeb7971568f056854f269b7be7b27cfb4d72062e AS build
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends cmake g++ make
 WORKDIR /src
@@ -31,19 +31,39 @@ COPY --from=web /src/web/dist web/dist
 RUN test -f web/dist/index.html
 RUN cargo build --release --locked --package dalsegno
 
-FROM debian:trixie-slim AS tools
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS tools
 ARG YTDLP_VERSION=2026.12.12
 ARG DENO_VERSION=2.9.10
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends ca-certificates curl unzip
-RUN curl --fail --location --silent --show-error --output /usr/local/bin/yt-dlp \
-        "https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_VERSION}/yt-dlp_linux" \
-    && chmod +x /usr/local/bin/yt-dlp
-RUN curl --fail --location --silent --show-error --output /tmp/deno.zip \
-        "https://github.com/denoland/deno/releases/download/v${DENO_VERSION}/deno-x86_64-unknown-linux-gnu.zip" \
-    && unzip -d /usr/local/bin /tmp/deno.zip
+# Each download must match the checksum published with its release, or the build stops.
+ARG TARGETARCH
+RUN case "$TARGETARCH" in \
+        amd64) file=yt-dlp_linux ;; \
+        arm64) file=yt-dlp_linux_aarch64 ;; \
+        *) echo "no yt-dlp build for '$TARGETARCH'" >&2; exit 1 ;; \
+    esac \
+    && cd "$(mktemp --directory)" \
+    && release="https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_VERSION}" \
+    && curl --fail --location --silent --show-error --remote-name-all \
+        "$release/$file" "$release/SHA2-256SUMS" \
+    && awk -v file="$file" '$2 == file' SHA2-256SUMS > expected \
+    && sha256sum --check --strict expected \
+    && install --mode=755 "$file" /usr/local/bin/yt-dlp
+RUN case "$TARGETARCH" in \
+        amd64) file=deno-x86_64-unknown-linux-gnu.zip ;; \
+        arm64) file=deno-aarch64-unknown-linux-gnu.zip ;; \
+        *) echo "no Deno build for '$TARGETARCH'" >&2; exit 1 ;; \
+    esac \
+    && cd "$(mktemp --directory)" \
+    && release="https://github.com/denoland/deno/releases/download/v${DENO_VERSION}" \
+    && curl --fail --location --silent --show-error --remote-name-all \
+        "$release/$file" "$release/$file.sha256sum" \
+    && awk -v file="$file" '$2 == file' "$file.sha256sum" > expected \
+    && sha256sum --check --strict expected \
+    && unzip -d /usr/local/bin "$file"
 
-FROM debian:trixie-slim
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends ca-certificates ffmpeg \
     && rm -rf /var/lib/apt/lists
