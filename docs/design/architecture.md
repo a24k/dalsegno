@@ -140,7 +140,7 @@ proxy (D-20).
 | --- | --- |
 | Exposure | Bind `127.0.0.1` unless configured. Refuse a `Host` that is not loopback, an address or the public URL's host, so DNS rebinding cannot reach the API. Reject state-changing requests with a foreign `Origin`, and any API request that a browser marks as made by another site (`Sec-Fetch-Site`), as some reads run yt-dlp or ffmpeg. Browsers leave that mark out over plain HTTP on a LAN, so the stream check and the boundary scan then need a header another site cannot send, and poster frames, which an image element loads, are only made two at a time. |
 | Framing and injected content | Every response carries a content security policy that allows only the service's own files and no framing, with `nosniff`. |
-| Command injection | Child processes take argument vectors, never a shell. Video IDs must match `^[A-Za-z0-9_-]{11}$`. Paths given to ffmpeg are absolute. |
+| Command injection | Child processes take argument vectors, never a shell. Video IDs must match `^[A-Za-z0-9_-]{11}$`. Paths given to ffmpeg are absolute. yt-dlp reads no config file and loads no plugin. |
 | Path traversal | Output names reject separators, control characters and leading dots, and are limited to 200 bytes after NFC normalisation. Resolved paths must stay under the library root, and a link in place of its temporary directory is refused. |
 | Secret leakage | A `Redacted` wrapper for fragment URLs, cookies and tokens. Logs carry the stream and `sq`, never query strings. |
 | IP leakage | `info.json` is written from an allowlist of keys, excluding those in FR-E9. A test asserts none of them survive. |

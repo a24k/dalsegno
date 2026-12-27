@@ -106,11 +106,17 @@ impl YtDlp {
             .cookies
             .iter()
             .flat_map(|path| [OsString::from("--cookies"), path.into()]);
-        [flag, "--live-from-start"]
-            .map(OsString::from)
-            .into_iter()
-            .chain(cookies)
-            .collect()
+        // A config file or plugin under HOME, which is the data volume, could run commands.
+        [
+            "--ignore-config",
+            "--no-plugin-dirs",
+            flag,
+            "--live-from-start",
+        ]
+        .map(OsString::from)
+        .into_iter()
+        .chain(cookies)
+        .collect()
     }
 
     fn resolve_args(&self, video: &VideoId, itag: u32, family: IpFamily) -> Vec<OsString> {
@@ -328,6 +334,8 @@ mod tests {
         assert_eq!(
             text(&args),
             [
+                "--ignore-config",
+                "--no-plugin-dirs",
                 "-6",
                 "--live-from-start",
                 "-f",
@@ -346,8 +354,10 @@ mod tests {
         let args = text(&tool.info_args(&video(), IpFamily::V4));
 
         assert_eq!(
-            args[..4],
+            args[..6],
             [
+                "--ignore-config",
+                "--no-plugin-dirs",
                 "-4",
                 "--live-from-start",
                 "--cookies",
