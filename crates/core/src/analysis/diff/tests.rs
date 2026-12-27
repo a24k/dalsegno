@@ -2,6 +2,7 @@
 
 use super::super::synthetic::{content, prepared};
 use super::*;
+use crate::analysis::Series;
 
 const P: f64 = 3000.0;
 
@@ -90,6 +91,43 @@ fn edges_land_near_the_truth_from_either_side() {
         assert!((added.start - truth).abs() <= 3.0, "{at}: {added:?}");
         assert!((added.end - truth - 400.0).abs() <= 3.0, "{at}: {added:?}");
     }
+}
+
+#[test]
+fn a_deleted_region_is_in_the_time_of_the_old_cycle() {
+    let old = content(4, P);
+    let new = [&old[..12_000], &old[16_000..]].concat();
+    let (old_start, new_start) = (1_000_000.0, 2_000_000.0);
+    let looped = |start: f64, cycle: &[f32]| {
+        Prepared::new(&Series::complete(start, 10.0, [cycle, cycle].concat()))
+    };
+    let previous = looped(old_start, &old);
+    let versions = [VersionCycle {
+        start: old_start,
+        ..version(&previous, 1, old.len() as f64 / 10.0)
+    }];
+
+    let diff = compare(
+        &looped(new_start, &new),
+        new_start,
+        new.len() as f64 / 10.0,
+        &versions,
+        &[],
+        &DiffConfig::default(),
+    );
+
+    let removed = region(&diff, RegionClass::Deleted);
+    assert!(
+        (removed.start - old_start - 1_200.0).abs() < 5.0,
+        "{removed:?}"
+    );
+    assert!((removed.end - removed.start - 400.0).abs() < 5.0);
+}
+
+#[test]
+fn a_time_just_before_a_cycle_is_at_its_start() {
+    assert_eq!(time_in_cycle(99.999_999, 100.0, 50.0), 100.0);
+    assert_eq!(time_in_cycle(20.0, 100.0, 50.0), 120.0);
 }
 
 #[test]

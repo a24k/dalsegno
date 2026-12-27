@@ -12,7 +12,8 @@ mod tracking;
 mod videos;
 
 pub use diff::{
-    Diff, DiffConfig, KnownClip, Region, RegionClass, SelfCheck, VersionCycle, compare, locate_clip,
+    Diff, DiffConfig, KnownClip, Region, RegionClass, SelfCheck, VersionCycle, compare,
+    locate_clip, time_in_cycle,
 };
 pub use lineage::{Carried, MatchedRegion, Span, Step, carry, latest_occurrence};
 pub use ncc::{Correlator, Match, search};

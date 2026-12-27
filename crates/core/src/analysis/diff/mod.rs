@@ -761,7 +761,22 @@ fn shift_changes(regions: &[Region], versions: &[VersionCycle<'_>]) -> Vec<f64> 
         .collect()
 }
 
-/// Returns what the previous cycle held that no existing region accounts for.
+/// Times this close are the same time: well under the 0.1 s of a bin.
+const ROUNDING_SECONDS: f64 = 0.01;
+
+/// Where a time lies in the cycle that begins at `start`. One a rounding error before the start is
+/// at the start, not a period later.
+pub fn time_in_cycle(time: f64, start: f64, period: f64) -> f64 {
+    let phase = (time - start).rem_euclid(period);
+    if period - phase < ROUNDING_SECONDS {
+        start
+    } else {
+        start + phase
+    }
+}
+
+/// Returns what the previous cycle held that no existing region accounts for, in the time of that
+/// cycle.
 fn deleted_regions(
     regions: &[Region],
     versions: &[VersionCycle<'_>],
@@ -801,10 +816,16 @@ fn deleted_regions(
     holes
         .into_iter()
         .filter(|(start, end)| end - start >= min_seconds)
-        .map(|(start, end)| Region {
+        .map(|(phase, end)| {
+            (
+                time_in_cycle(phase, previous.start, previous.period),
+                end - phase,
+            )
+        })
+        .map(|(start, seconds)| Region {
             class: RegionClass::Deleted,
             start,
-            end,
+            end: start + seconds,
             shift: None,
             version: Some(previous.id),
             match_start: None,
