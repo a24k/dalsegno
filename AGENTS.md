@@ -59,6 +59,13 @@ npm run e2e
 the flows that end in an export. Both need ffmpeg; `npx playwright install chromium` fetches the
 browser once.
 
+For `.github/scripts/`:
+
+```sh
+shellcheck .github/scripts/*.sh
+.github/scripts/release-test.sh
+```
+
 `rust-toolchain.toml` names the Rust version, so a new lint arrives with the update that brings it.
 
 Run them one at a time and stop at the first failure. Never chain checks with commit, push and PR
