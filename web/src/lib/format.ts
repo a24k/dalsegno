@@ -44,12 +44,13 @@ export function timeLeft(deadline: number | null, now: number): string {
 
 /**
  * The DVR clock of a change that is still open, as its screen words it (D-23). The deadline
- * binds only what the old version lost: `removed` is how long that is, in seconds, or `null`
+ * binds only what the old version lost and is not exported: `removed` is how long that is, in
+ * seconds, or `null`
  * while the change has no comparison to say.
  */
 export function dvrClock(deadline: number, now: number, removed: number | null): string {
   if (removed !== null && removed <= 0) {
-    return 'The old version lost nothing, so its DVR deadline binds nothing'
+    return 'The old version lost nothing that is still to be exported, so its DVR deadline binds nothing'
   }
   const what =
     removed === null ? 'the old version' : `the old version's removed parts (${clock(removed)})`

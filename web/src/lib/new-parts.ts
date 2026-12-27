@@ -3,21 +3,21 @@
 
 import type { Region, Unplaced } from './types'
 
-/** The new regions of a change, in time order. */
+/** The regions of a change whose video may never have been exported, in time order. */
 export function newParts(regions: readonly Region[]): Region[] {
-  return regions.filter((region) => region.class === 'new')
+  return regions.filter((region) => region.class === 'new' || region.class === 'revival')
 }
 
 /**
- * How long the old version lost, in seconds: what the DVR deadline binds (D-23). `null` while
- * the change has no comparison to say.
+ * How long the parts are that the old version lost and no clip holds, in seconds: what the DVR
+ * deadline binds (D-23). `null` while the change has no comparison to say.
  */
 export function removedSeconds(regions: readonly Region[]): number | null {
   if (regions.length === 0) {
     return null
   }
   return regions
-    .filter((region) => region.class === 'deleted')
+    .filter((region) => region.class === 'deleted' && !region.exported)
     .reduce((total, region) => total + (region.end - region.start), 0)
 }
 

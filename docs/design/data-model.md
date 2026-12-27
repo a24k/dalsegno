@@ -133,7 +133,7 @@ CREATE TABLE changes (
   old_version_id INTEGER REFERENCES versions(id),
   new_version_id INTEGER REFERENCES versions(id),
   state TEXT NOT NULL CHECK (state IN
-    ('provisional','confirmed','resolved','dismissed')),
+    ('provisional','confirmed','resolved','dismissed')),  -- 'resolved' is not used
   dvr_deadline_at INTEGER,
   checks TEXT,                        -- JSON array of SelfCheck
   start_time REAL NOT NULL,           -- stream time of the first signal

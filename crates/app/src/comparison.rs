@@ -50,7 +50,7 @@ pub struct Bar {
 pub struct Comparison {
     /// The change.
     pub change_id: i64,
-    /// `provisional`, `confirmed`, `resolved` or `dismissed`.
+    /// `provisional`, `confirmed` or `dismissed`.
     pub state: String,
     /// The version that was on air.
     pub old: Option<Bar>,

@@ -27,6 +27,7 @@ use axum::{Json, Router};
 use dalsegno_app::acquisition::{Acquisition, Library};
 use dalsegno_app::error::AcquireError;
 use dalsegno_app::export::Destination;
+use dalsegno_app::exported::{Exported, exported};
 use dalsegno_app::fetch::{SharedDatabase, lock};
 use dalsegno_app::settings::LiveSettings;
 use dalsegno_store::database::Database;
@@ -266,7 +267,18 @@ pub(crate) fn stream_json(stream: &StreamStatus) -> Value {
     })
 }
 
-pub(crate) fn change_json(change: &ChangeStatus) -> Value {
+/// Changes as the lists show them, with whether each is exported.
+pub(crate) fn changes_json(
+    database: &Database,
+    changes: &[ChangeStatus],
+) -> Result<Vec<Value>, AcquireError> {
+    changes
+        .iter()
+        .map(|change| Ok(change_json(change, &exported(database, change)?)))
+        .collect()
+}
+
+pub(crate) fn change_json(change: &ChangeStatus, exported: &Exported) -> Value {
     json!({
         "id": change.id,
         "program_id": change.program_id,
@@ -279,6 +291,7 @@ pub(crate) fn change_json(change: &ChangeStatus) -> Value {
         "video_boundaries": stored(change.boundaries.as_deref()),
         "old_version_id": change.old_version_id,
         "new_version_id": change.new_version_id,
+        "exported": exported.is_done,
     })
 }
 
@@ -383,7 +396,7 @@ async fn list_changes(
         let rows = database
             .list_changes(paging.limit(), paging.offset())
             .map_err(store_error)?;
-        Ok(paging.envelope(total, rows.iter().map(change_json).collect()))
+        Ok(paging.envelope(total, changes_json(database, &rows)?))
     })
     .await
 }

@@ -44,11 +44,18 @@
     <h2 id="new-parts-heading">New parts</h2>
     <ul class="parts">
       {#each parts as part (part.id)}
-        {@const label = `New part at ${part.start.toFixed(1)} s, ${clock(part.end - part.start)} long`}
+        {@const kind = part.class === 'revival' ? 'Returning part' : 'New part'}
+        {@const label = `${kind} at ${part.start.toFixed(1)} s, ${clock(part.end - part.start)} long`}
         <li aria-label={label}>
           <p>
             <strong>{clock(part.end - part.start)}</strong>
             <span class="muted">first aired at stream time {part.start.toFixed(1)} s</span>
+            {#if part.class === 'revival'}
+              <span class="muted">(back from an older version)</span>
+            {/if}
+            {#if part.exported}
+              <span class="state" data-state="exported">exported</span>
+            {/if}
           </p>
           <p>{videoText(part)}. {dvrText(part)}.</p>
           {#if part.latest?.state === 'placed'}

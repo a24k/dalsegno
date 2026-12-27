@@ -744,19 +744,4 @@ mod tests {
             (true, false, "dismissed", Some(5_000))
         );
     }
-
-    #[test]
-    fn a_resolved_change_is_not_closed_by_the_operator() {
-        let (database, stream, program) = database();
-        let old = database.insert_version(&version(stream, program)).unwrap();
-        let id = database
-            .insert_change(&change(stream, program, old))
-            .unwrap();
-        database
-            .connection()
-            .execute("UPDATE changes SET state = 'resolved'", [])
-            .unwrap();
-
-        assert!(!database.dismiss_change_by_operator(id, 5_000).unwrap());
-    }
 }

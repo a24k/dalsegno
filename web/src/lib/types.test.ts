@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { byDeadline, canStart, canStop, type Change, type Stream } from './types'
+import { canStart, canStop, waiting, type Change, type Stream } from './types'
 
 const NOW = 1_000_000
 
@@ -14,11 +14,12 @@ function change(id: number, state: Change['state'], deadline: number | null): Ch
     start_time: null,
     old_version_id: null,
     new_version_id: null,
+    exported: false,
   }
 }
 
-describe('byDeadline', () => {
-  test('keeps exportable changes apart from those past their deadline', () => {
+describe('waiting', () => {
+  test('lists the nearest deadline first and counts those past it', () => {
     const changes = [
       change(1, 'confirmed', NOW - 500),
       change(5, 'confirmed', NOW - 100),
@@ -27,20 +28,30 @@ describe('byDeadline', () => {
       change(9, 'confirmed', NOW + 300),
     ]
 
-    const { pending, missed } = byDeadline(changes, NOW)
+    const { pending, missed } = waiting(changes, NOW)
 
     expect(pending.map((item) => item.id)).toEqual([9, 8, 7])
-    expect(missed.map((item) => item.id)).toEqual([5, 1])
+    expect(missed).toBe(2)
   })
 
-  test('leaves out changes that are resolved or dismissed', () => {
-    const changes = [change(2, 'resolved', NOW + 100), change(3, 'dismissed', NOW - 100)]
+  test('leaves out changes that are exported or dismissed', () => {
+    const exported = [NOW + 100, NOW - 100].map((deadline) => ({
+      ...change(2, 'confirmed', deadline),
+      exported: true,
+    }))
 
-    expect(byDeadline(changes, NOW)).toEqual({ pending: [], missed: [] })
+    expect(waiting([...exported, change(3, 'dismissed', NOW - 100)], NOW)).toEqual({
+      pending: [],
+      missed: 0,
+    })
   })
 
-  test('counts a deadline that is due now as missed', () => {
-    expect(byDeadline([change(4, 'confirmed', NOW)], NOW).missed).toHaveLength(1)
+  test('counts a deadline that is due now as past', () => {
+    expect(waiting([change(4, 'confirmed', NOW)], NOW).missed).toBe(1)
+  })
+
+  test('keeps a change that is not confirmed yet past its deadline', () => {
+    expect(waiting([change(4, 'provisional', NOW - 1)], NOW).pending).toHaveLength(1)
   })
 })
 

@@ -7,7 +7,7 @@
 //! One task publishes, so subscribers see events in order. Subscribers read from a bounded
 //! channel: a slow one falls behind and is told to refetch, and never holds the service up.
 
-use crate::api::{change_json, job_json, stream_json};
+use crate::api::{changes_json, job_json, stream_json};
 use axum::response::sse;
 use dalsegno_app::fetch::{SharedDatabase, lock};
 use dalsegno_store::database::Database;
@@ -87,10 +87,11 @@ impl Snapshot {
         let changes = database
             .list_changes(WINDOW, 0)
             .map_err(|e| e.to_string())?;
+        let changes = changes_json(database, &changes).map_err(|e| e.to_string())?;
         Ok(Self {
             jobs: by_id(jobs.iter().map(job_json)),
             streams: by_id(streams.iter().map(stream_json)),
-            changes: by_id(changes.iter().map(change_json)),
+            changes: by_id(changes.into_iter()),
         })
     }
 }
