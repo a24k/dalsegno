@@ -11,6 +11,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use dalsegno_app::acquisition::Library;
+use dalsegno_app::catalog::{MAX_TAG_BYTES, has_control, has_control_in_lines};
 use dalsegno_app::error::AcquireError;
 use dalsegno_app::export::{
     Destination, EXPORT, ExportRequest, ExportTarget, check_export, export_proposal, find_tools,
@@ -21,9 +22,6 @@ use dalsegno_store::clips::ClipState;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::task::spawn_blocking;
-
-/// Longest tag a person can give, far past any real description.
-const MAX_TAG_BYTES: usize = 4096;
 
 fn internal(error: impl ToString) -> ApiError {
     ApiError::internal(&error.to_string())
@@ -83,6 +81,18 @@ fn check_request(request: &ExportRequest) -> Result<(), ApiError> {
         .any(|tag| tag.len() > MAX_TAG_BYTES);
     if is_long {
         return Err(invalid("a tag is too long"));
+    }
+    let has_bad_line = [&tags.artist, &tags.date]
+        .into_iter()
+        .flatten()
+        .any(|tag| has_control(tag));
+    if has_bad_line
+        || tags
+            .description
+            .as_deref()
+            .is_some_and(has_control_in_lines)
+    {
+        return Err(invalid("a tag holds a control character"));
     }
     if request
         .poster_seconds
@@ -431,6 +441,8 @@ mod tests {
         for body in [
             json!({"name": "../escape"}),
             json!({"poster_seconds": -1.0}),
+            json!({"artist": "a\u{0}b"}),
+            json!({"description": "a\u{1b}[31mb"}),
             json!({"description": "x".repeat(5000)}),
             json!({"publish": "yes"}),
         ] {
