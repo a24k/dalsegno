@@ -60,7 +60,7 @@
             <th scope="row"><a href="/changes/{change.id}">Change {change.id}</a></th>
             <td><span class="state" data-state={change.state}>{change.state}</span></td>
             <td>{ago(change.detected_at, now)}</td>
-            <td>{timeLeft(change.dvr_deadline_at, now)}</td>
+            <td>{change.exported ? 'Exported' : timeLeft(change.dvr_deadline_at, now)}</td>
           </tr>
         {/each}
       </tbody>

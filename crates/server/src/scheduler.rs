@@ -2,6 +2,8 @@
 
 use crate::runner::now_ms;
 use chrono::NaiveTime;
+use dalsegno_app::error::AcquireError;
+use dalsegno_app::exported::exported;
 use dalsegno_app::fetch::{SharedDatabase, lock};
 use dalsegno_app::lifecycle::StreamTarget;
 use dalsegno_app::notify::DEADLINE;
@@ -59,9 +61,18 @@ fn enqueue_stream_work(database: &Database, row: &StreamRow, now: i64) -> Result
     Ok(queued)
 }
 
-/// Warns once about each change whose old version is about to leave the DVR (FR-J3).
-fn warn_of_deadlines(database: &Database, now: i64) -> Result<(), StoreError> {
+/// Warns once about each change whose old version is about to leave the DVR (FR-J3), unless it
+/// lost nothing that is still to be exported (D-23).
+fn warn_of_deadlines(database: &Database, now: i64) -> Result<(), AcquireError> {
     for change in database.changes_near_deadline(now + DEADLINE_WARNING_MS)? {
+        let status = database.change_status(change.id)?;
+        let is_free = status
+            .map(|status| exported(database, &status))
+            .transpose()?
+            .is_some_and(|exported| exported.is_deadline_free);
+        if is_free {
+            continue;
+        }
         let body = json!({ "stream": change.title, "dvr_deadline_at": change.deadline_at });
         let subject = format!("change:{}:deadline", change.id);
         database.enqueue_notification(DEADLINE, &subject, &body.to_string(), now)?;
@@ -197,6 +208,26 @@ mod tests {
         enqueue_due(&database, None, 60_000).unwrap();
 
         assert_eq!(notifications(&database), 1);
+    }
+
+    #[test]
+    fn a_deadline_that_binds_nothing_is_not_warned_of() {
+        let database = with_change(DEADLINE_WARNING_MS);
+        let region = "INSERT INTO change_regions (change_id, class, start_time, end_time) ";
+        let add = |class: &str| {
+            database
+                .connection()
+                .execute(&format!("{region} VALUES (1, ?1, 0, 60)"), [class])
+                .unwrap();
+        };
+        add("new");
+        enqueue_due(&database, None, 0).unwrap();
+        let added_only = notifications(&database);
+
+        add("deleted");
+        enqueue_due(&database, None, 0).unwrap();
+
+        assert_eq!((added_only, notifications(&database)), (0, 1));
     }
 
     #[test]

@@ -9,6 +9,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use dalsegno_app::comparison::comparison;
 use dalsegno_app::drafts::{self, ClipEdit, ClipRequest, check_span};
+use dalsegno_app::exported::{CAN_EXPORT, Exported, exported};
 use dalsegno_app::new_regions::{NewRegionPlace, new_region_places};
 use dalsegno_store::clips::{ClipKind, ClipStatus};
 use dalsegno_store::database::Database;
@@ -36,8 +37,8 @@ struct ClipPatch {
     end: Option<f64>,
 }
 
-/// A region, with where a new one stands now.
-fn region_json(region: &RegionStatus, places: &[NewRegionPlace]) -> Value {
+/// A region, with where a new or returning one stands now, and whether one that can be exported is.
+fn region_json(region: &RegionStatus, places: &[NewRegionPlace], exported: &Exported) -> Value {
     let mut body = json!({
         "id": region.id,
         "class": region.class,
@@ -46,6 +47,9 @@ fn region_json(region: &RegionStatus, places: &[NewRegionPlace]) -> Value {
         "match_start": region.match_start,
         "match_version": region.match_version,
     });
+    if CAN_EXPORT.contains(&region.class.as_str()) {
+        body["exported"] = json!(exported.regions.contains(&region.id));
+    }
     if let Some(place) = places.iter().find(|place| place.region_id == region.id) {
         body["video"] = json!(place.video);
         body["first_airing_in_dvr"] = json!(place.first_airing_in_dvr);
@@ -82,10 +86,11 @@ fn detail(database: &Database, id: i64) -> Result<Value, ApiError> {
     let regions = database.change_regions(id).map_err(store_error)?;
     let clips = database.change_clips(id).map_err(store_error)?;
     let places = new_region_places(database, id, now_ms())?;
-    let mut body = change_json(&change);
+    let exported = exported(database, &change)?;
+    let mut body = change_json(&change, &exported);
     body["regions"] = regions
         .iter()
-        .map(|region| region_json(region, &places))
+        .map(|region| region_json(region, &places, &exported))
         .collect();
     body["clips"] = clips.iter().map(clip_json).collect();
     Ok(body)
@@ -374,6 +379,38 @@ mod tests {
         assert_eq!(new["video"], "missing");
         assert!(new["latest"]["state"].is_string(), "{new}");
         assert!(regions[0].get("latest").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_change_is_exported_once_a_clip_of_its_new_region_is() {
+        let fixture = fixture();
+        let seeded = seed(&fixture);
+        confirm(&fixture, &seeded);
+        let uri = format!("/api/v1/changes/{}", seeded.change);
+        let (_, clip) =
+            send_body(&fixture, "POST", "/api/v1/clips", clip_body(seeded.change)).await;
+        let (_, drafted) = get_json(&fixture, &uri).await;
+
+        lock(&fixture.state.database)
+            .unwrap()
+            .connection()
+            .execute(
+                "UPDATE clips SET state = 'exported', name = 'a', start_time = 9100, video_itag = 248,
+                 audio_itag = 140, sq_first = 1, sq_last = 2, duration = 100, metadata = '{}'
+                 WHERE id = ?1",
+                [clip["data"]["id"].as_i64()],
+            )
+            .unwrap();
+
+        let (_, body) = get_json(&fixture, &uri).await;
+        let (_, list) = get_json(&fixture, "/api/v1/changes").await;
+        assert_eq!(drafted["data"]["exported"], false);
+        assert_eq!(body["data"]["exported"], true);
+        assert_eq!(list["data"][0]["exported"], true);
+        let regions = &body["data"]["regions"];
+        assert_eq!(regions[0].get("exported"), None);
+        assert_eq!(regions[1]["exported"], true);
+        assert_eq!(regions[2]["exported"], false);
     }
 
     #[tokio::test]

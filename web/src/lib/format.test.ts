@@ -87,7 +87,7 @@ describe('dvrClock', () => {
 
   test('says the deadline binds nothing when the old version lost nothing', () => {
     expect(dvrClock(DEADLINE, DEADLINE - HOUR, 0)).toBe(
-      'The old version lost nothing, so its DVR deadline binds nothing',
+      'The old version lost nothing that is still to be exported, so its DVR deadline binds nothing',
     )
   })
 })

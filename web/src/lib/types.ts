@@ -60,12 +60,14 @@ export interface Change {
   id: number
   program_id: number
   stream_id: number
-  state: 'provisional' | 'confirmed' | 'resolved' | 'dismissed'
+  state: 'provisional' | 'confirmed' | 'dismissed'
   detected_at: number
   dvr_deadline_at: number | null
   start_time: number | null
   old_version_id: number | null
   new_version_id: number | null
+  /** Whether every part it added, or lost when it added none, has been exported. */
+  exported: boolean
 }
 
 /** What a change's regions are classed as. */
@@ -82,7 +84,10 @@ export type Latest =
   | { state: 'placed'; start: number; end: number; version: number; changed_inside: boolean }
   | { state: 'unplaced'; reason: Unplaced }
 
-/** A region of a change, as `GET /changes/{id}` lists it. A new region says where it stands. */
+/**
+ * A region of a change, as `GET /changes/{id}` lists it. A new or returning region says where it
+ * stands, and these and deleted ones whether a clip holds them.
+ */
 export interface Region {
   id: number
   class: RegionClass
@@ -90,6 +95,7 @@ export interface Region {
   end: number
   match_start: number | null
   match_version: number | null
+  exported?: boolean
   video?: VideoStored
   first_airing_in_dvr?: boolean | null
   latest?: Latest
@@ -188,24 +194,25 @@ export function isActive(job: Job): boolean {
 }
 
 /** Open changes as the dashboard groups them. */
-export interface ByDeadline {
-  /** Still exportable: the nearest deadline first, then the versions still on air. */
+export interface Waiting {
+  /** Still to be exported: the nearest deadline first, then those with none. */
   pending: Change[]
-  /** Past their deadline, when the DVR may have dropped part of them, the latest first. */
-  missed: Change[]
+  /** How many were left out because their deadline has passed. */
+  missed: number
 }
 
-/** Splits open changes by whether their DVR deadline has passed (D-23). */
-export function byDeadline(changes: readonly Change[], now: number): ByDeadline {
-  const open = changes.filter(isOpen)
+/**
+ * Picks the changes that wait for the operator. One that is exported waits for nothing. One past
+ * its DVR deadline (D-23) is left to the history, unless it is not confirmed yet.
+ */
+export function waiting(changes: readonly Change[], now: number): Waiting {
+  const open = changes.filter((change) => isOpen(change) && !change.exported)
   const isMissed = (change: Change) =>
-    change.dvr_deadline_at !== null && change.dvr_deadline_at <= now
+    change.state === 'confirmed' && change.dvr_deadline_at !== null && change.dvr_deadline_at <= now
   const soonest = (change: Change) => change.dvr_deadline_at ?? Number.POSITIVE_INFINITY
   return {
     pending: open.filter((change) => !isMissed(change)).sort((a, b) => soonest(a) - soonest(b)),
-    missed: open
-      .filter(isMissed)
-      .sort((a, b) => (b.dvr_deadline_at ?? 0) - (a.dvr_deadline_at ?? 0)),
+    missed: open.filter(isMissed).length,
   }
 }
 

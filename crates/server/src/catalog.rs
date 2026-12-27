@@ -1,7 +1,7 @@
 //! Streams and programs managed by hand (FR-S1, FR-S3).
 
 use crate::api::{
-    ApiError, ApiState, Envelope, Paging, change_json, ok, store_error, stream_json, with_database,
+    ApiError, ApiState, Envelope, Paging, changes_json, ok, store_error, stream_json, with_database,
 };
 use crate::operations::{invalid, parse_body};
 use axum::Json;
@@ -334,7 +334,7 @@ pub(crate) async fn list_program_changes(
         let rows = database
             .list_program_changes(id, paging.limit(), paging.offset())
             .map_err(store_error)?;
-        Ok(paging.envelope(total, rows.iter().map(change_json).collect()))
+        Ok(paging.envelope(total, changes_json(database, &rows)?))
     })
     .await
 }

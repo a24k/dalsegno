@@ -35,10 +35,11 @@ const placed = region({
 })
 
 describe('newParts', () => {
-  test('keeps only the new regions', () => {
-    const regions = [region({}), placed, region({ class: 'deleted' })]
+  test('keeps only the new and returning regions', () => {
+    const returning = region({ class: 'revival' })
+    const regions = [region({}), placed, returning, region({ class: 'deleted' })]
 
-    expect(newParts(regions)).toEqual([placed])
+    expect(newParts(regions)).toEqual([placed, returning])
   })
 })
 
@@ -51,6 +52,10 @@ describe('removedSeconds', () => {
     ]
 
     expect(removedSeconds(regions)).toBe(90.5)
+  })
+
+  test('leaves out what is exported', () => {
+    expect(removedSeconds([region({ class: 'deleted', exported: true })])).toBe(0)
   })
 
   test('is zero for a pure addition and unknown without a comparison', () => {

@@ -12,6 +12,9 @@
 
 <p>
   <span class="state" data-state={change.state}>{change.state}</span>
+  {#if change.exported}
+    <span class="state" data-state="exported">exported</span>
+  {/if}
   <a href="/streams/{change.stream_id}">{streamTitle ?? `Stream ${change.stream_id}`}</a>
   <span class="muted">Detected {inJapan(change.detected_at)}, {ago(change.detected_at, now)}</span>
 </p>

@@ -10,6 +10,7 @@ pub mod doctor;
 pub mod drafts;
 pub mod error;
 pub mod export;
+pub mod exported;
 pub mod family;
 pub mod features;
 pub mod fetch;

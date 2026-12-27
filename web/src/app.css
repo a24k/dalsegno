@@ -630,7 +630,6 @@ div[role='status'] > p {
 .state:is(
   [data-state='recording'],
   [data-state='succeeded'],
-  [data-state='resolved'],
   [data-state='exported'],
   [data-state='passed']
 ) {

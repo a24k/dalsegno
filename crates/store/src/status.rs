@@ -40,7 +40,7 @@ pub struct ChangeStatus {
     pub program_id: i64,
     /// Stream.
     pub stream_id: i64,
-    /// `provisional`, `confirmed`, `resolved` or `dismissed`.
+    /// `provisional`, `confirmed` or `dismissed`.
     pub state: String,
     /// When it was seen.
     pub detected_at: i64,

@@ -124,10 +124,13 @@ stateDiagram-v2
   provisional --> provisional: a check failed, wait a cycle
   provisional --> confirmed: one stable cycle seen, checks passed
   provisional --> dismissed: that cycle is the old version
-  confirmed --> resolved: exports done
   confirmed --> dismissed: operator
   provisional --> dismissed: operator
 ```
+
+A confirmed change has no state for "done". What is left to do follows from its exports: the
+dashboard leaves a change out once it is exported or its deadline has passed, and the deadline
+notice goes out only while parts that the old version lost are not exported (D-23).
 
 A pass runs hourly as a job, locks the database only to read and to write, and overlaps the last
 pass by an hour, as a signal needs the points before it. A settled lag signals from the start of

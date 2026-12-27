@@ -73,7 +73,11 @@ envelope does not cover the stretch. Known clips are stored now, and analysis ma
 M7.
 
 `GET /changes/{id}` adds the regions with their IDs, the old and new version IDs and the clips
-chosen from the change. Each `new` region also says how much of its first airing is stored as
+chosen from the change. A change, there and in the lists, says whether it is `exported`: exported
+clips of it hold 90% of every `new` and `revival` region, or of every `deleted` one when it added
+none. Any airing counts, in a later cycle and in a later version too, and several clips count
+together. Each `new`, `revival` and `deleted` region says the same of itself (`exported`).
+Each `new` and `revival` region also says how much of its first airing is stored as
 video (`video`: `stored`, `partial` or `missing`), whether that airing is still in the DVR
 (`first_airing_in_dvr`, `null` before the stream is followed), and where it lies in the latest
 whole cycle of the version on air (`latest`): `{"state": "placed", "start", "end", "version",

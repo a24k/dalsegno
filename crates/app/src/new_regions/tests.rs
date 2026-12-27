@@ -14,14 +14,14 @@ const HOUR_MS: i64 = 3_600_000;
 /// Version 1 held from 1,000 s with a 3,000 s period, version 2 held from 10,000 s with a
 /// 3,500 s period. Change 1 made version 1 with a new region at 2,200–2,700 s; change 2 made
 /// version 2 with the regions `later` gives.
-struct Fixture {
-    database: Database,
-    stream: i64,
-    changes: [i64; 2],
+pub(crate) struct Fixture {
+    pub(crate) database: Database,
+    pub(crate) stream: i64,
+    pub(crate) changes: [i64; 2],
     versions: [i64; 2],
 }
 
-fn region(class: &str, start: f64, end: f64, matched: Option<(i64, f64)>) -> NewRegion {
+pub(crate) fn region(class: &str, start: f64, end: f64, matched: Option<(i64, f64)>) -> NewRegion {
     NewRegion {
         class: class.to_string(),
         start,
@@ -75,7 +75,7 @@ fn program(database: &Database) -> i64 {
 }
 
 impl Fixture {
-    fn new(later: impl Fn(i64) -> Vec<NewRegion>) -> Self {
+    pub(crate) fn new(later: impl Fn(i64) -> Vec<NewRegion>) -> Self {
         let database = Database::open_in_memory().unwrap();
         let stream = stream(&database);
         let program = program(&database);
@@ -155,7 +155,7 @@ impl Fixture {
 }
 
 /// 500 s added 1,000 s into version 1's cycle, before the new region.
-fn insertion(first: i64) -> Vec<NewRegion> {
+pub(crate) fn insertion(first: i64) -> Vec<NewRegion> {
     vec![
         region("existing", 10_000.0, 11_000.0, Some((first, 1_000.0))),
         region("new", 11_000.0, 11_500.0, None),
@@ -311,4 +311,18 @@ fn an_unknown_change_is_not_found() {
     let found = new_region_places(&fixture.database, 999, OBSERVED_AT_MS);
 
     assert!(matches!(found, Err(AcquireError::NotFound("change"))));
+}
+
+#[test]
+fn a_returning_region_is_placed_as_a_new_one_is() {
+    let fixture = Fixture::new(|first| {
+        let mut regions = insertion(first);
+        regions[1].class = "revival".to_string();
+        regions
+    })
+    .followed();
+
+    let places = new_region_places(&fixture.database, fixture.changes[1], OBSERVED_AT_MS).unwrap();
+
+    assert!(matches!(places[0].latest, Latest::Placed { .. }));
 }

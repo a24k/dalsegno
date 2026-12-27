@@ -3,17 +3,18 @@
 
 use crate::error::AcquireError;
 use crate::monitor::DVR_MS;
-use dalsegno_core::analysis::{MatchedRegion, Span, Step, carry, latest_occurrence};
+use dalsegno_core::analysis::{Carried, MatchedRegion, Span, Step, carry, latest_occurrence};
 use dalsegno_store::database::Database;
 use dalsegno_store::status::{ChangeStatus, RegionStatus, VersionStatus};
 use serde::Serialize;
 
 const MILLIS_PER_SECOND: f64 = 1_000.0;
-const NEW: &str = "new";
+/// Classes whose video may never have been exported (FR-E1).
+pub(crate) const TO_EXPORT: [&str; 2] = ["new", "revival"];
 /// Regions that say nothing either way (D-05).
 const NO_DATA: &str = "no_data";
 /// Regions in the earlier version's time, which have no place in the later cycle.
-const DELETED: &str = "deleted";
+pub(crate) const DELETED: &str = "deleted";
 
 /// How much of a region's first airing is stored as video.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -63,7 +64,7 @@ pub enum Latest {
     },
 }
 
-/// One new region of a change.
+/// One new or returning region of a change.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct NewRegionPlace {
     /// Row ID of the region.
@@ -76,7 +77,7 @@ pub struct NewRegionPlace {
     pub latest: Latest,
 }
 
-/// Returns the new regions of a change as they stand at `now_ms`.
+/// Returns the new and returning regions of a change as they stand at `now_ms`.
 pub fn new_region_places(
     database: &Database,
     change_id: i64,
@@ -88,7 +89,7 @@ pub fn new_region_places(
     let regions: Vec<RegionStatus> = database
         .change_regions(change_id)?
         .into_iter()
-        .filter(|region| region.class == NEW)
+        .filter(|region| TO_EXPORT.contains(&region.class.as_str()))
         .collect();
     if regions.is_empty() {
         return Ok(Vec::new());
@@ -108,27 +109,47 @@ struct OwnedStep {
     regions: Vec<MatchedRegion>,
 }
 
-/// The comparisons after a change, and the version they lead to.
-struct Lineage {
+/// The comparisons after a change.
+pub(crate) struct Lineage {
     steps: Vec<OwnedStep>,
-    last: Option<LastVersion>,
+    /// The version the change made and those each step leads to, so one more than the steps.
+    /// Empty when the change made none.
+    pub(crate) versions: Vec<VersionStatus>,
 }
 
-#[derive(Clone, Copy)]
-struct LastVersion {
-    id: i64,
-    stream_id: i64,
-    period: f64,
+impl Lineage {
+    /// Carries a stretch of the version the change made into the one `steps` later.
+    pub(crate) fn carry(&self, span: Span, steps: usize) -> Option<Carried> {
+        let steps: Vec<Step<'_>> = self
+            .steps
+            .iter()
+            .take(steps)
+            .map(|step| Step {
+                from_version: step.from_version,
+                from_period: step.from_period,
+                to_period: step.to_period,
+                regions: &step.regions,
+            })
+            .collect();
+        carry(span, &steps)
+    }
 }
 
-fn lineage(database: &Database, change: &ChangeStatus) -> Result<Lineage, AcquireError> {
+/// The period to step whole cycles with. Stepping many of them magnifies any error, so the
+/// measured video period is used once there is one.
+pub(crate) fn cycle_period(version: &VersionStatus) -> f64 {
+    version.period_video.unwrap_or(version.period_audio)
+}
+
+pub(crate) fn lineage(database: &Database, change: &ChangeStatus) -> Result<Lineage, AcquireError> {
     let Some(mut version) = change.new_version_id else {
         return Ok(Lineage {
             steps: Vec::new(),
-            last: None,
+            versions: Vec::new(),
         });
     };
     let mut steps = Vec::new();
+    let mut versions = vec![version_status(database, version)?];
     while let Some(next) = database.change_after_version(version)? {
         // Versions only go forward, which also ends the walk on a bad row.
         let Some(new_version) = next.new_version_id.filter(|id| *id > version) else {
@@ -146,30 +167,22 @@ fn lineage(database: &Database, change: &ChangeStatus) -> Result<Lineage, Acquir
                 is_silent: region.class == NO_DATA,
             })
             .collect();
+        let next_version = version_status(database, new_version)?;
         steps.push(OwnedStep {
             from_version: version,
             // `match_start` was folded into the held cycle with the audio period, so it unfolds
             // with the same one.
             from_period: version_status(database, version)?.period_audio,
-            to_period: version_status(database, new_version)?.period_audio,
+            to_period: next_version.period_audio,
             regions,
         });
+        versions.push(next_version);
         version = new_version;
     }
-    let last = version_status(database, version)?;
-    Ok(Lineage {
-        steps,
-        last: Some(LastVersion {
-            id: version,
-            stream_id: last.stream_id,
-            // Stepping many whole cycles to the latest one magnifies any error in the period,
-            // so the measured video period is used once there is one.
-            period: last.period_video.unwrap_or(last.period_audio),
-        }),
-    })
+    Ok(Lineage { steps, versions })
 }
 
-fn version_status(database: &Database, id: i64) -> Result<VersionStatus, AcquireError> {
+pub(crate) fn version_status(database: &Database, id: i64) -> Result<VersionStatus, AcquireError> {
     Ok(database
         .version_status(id)?
         .ok_or(AcquireError::NotFound("version"))?
@@ -193,35 +206,24 @@ fn place(
         start: region.start,
         end: region.end,
     };
-    let latest = match (lineage.last, head) {
+    let latest = match (lineage.versions.last(), head) {
         (None, _) => unplaced(Unplaced::NoNewVersion),
         (Some(last), _) if last.stream_id != change.stream_id => unplaced(Unplaced::OtherStream),
         (Some(_), None) => unplaced(Unplaced::NotFollowed),
-        (Some(last), Some(head)) => {
-            let steps: Vec<Step<'_>> = lineage
-                .steps
-                .iter()
-                .map(|step| Step {
-                    from_version: step.from_version,
-                    from_period: step.from_period,
-                    to_period: step.to_period,
-                    regions: &step.regions,
-                })
-                .collect();
-            carry(span, &steps)
-                .and_then(|carried| {
-                    latest_occurrence(carried.span, last.period, head.head_time)
-                        .map(|found| (found, carried.changed_inside))
-                })
-                .map_or(unplaced(Unplaced::Reshaped), |(found, changed_inside)| {
-                    Latest::Placed {
-                        start: found.start,
-                        end: found.end,
-                        version: last.id,
-                        changed_inside,
-                    }
-                })
-        }
+        (Some(last), Some(head)) => lineage
+            .carry(span, lineage.steps.len())
+            .and_then(|carried| {
+                latest_occurrence(carried.span, cycle_period(last), head.head_time)
+                    .map(|found| (found, carried.changed_inside))
+            })
+            .map_or(unplaced(Unplaced::Reshaped), |(found, changed_inside)| {
+                Latest::Placed {
+                    start: found.start,
+                    end: found.end,
+                    version: last.id,
+                    changed_inside,
+                }
+            }),
     };
     Ok(NewRegionPlace {
         region_id: region.id,
@@ -260,4 +262,4 @@ fn video_stored(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
