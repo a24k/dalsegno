@@ -77,7 +77,10 @@ pub(crate) async fn send(fixture: &Fixture, request: Request<Body>) -> (StatusCo
 }
 
 pub(crate) async fn get_json(fixture: &Fixture, uri: &str) -> (StatusCode, Value) {
-    let request = Request::get(uri).body(Body::empty()).unwrap();
+    let request = Request::get(uri)
+        .header(CLIENT, "test")
+        .body(Body::empty())
+        .unwrap();
     send(fixture, request).await
 }
 
@@ -345,6 +348,22 @@ async fn another_site_cannot_call_the_api_even_to_read() {
             "{site}"
         );
     }
+}
+
+#[tokio::test]
+async fn a_read_that_starts_work_says_who_asks() {
+    let fixture = fixture();
+    let check = format!("/api/v1/doctor?stream={}", fixture.stream);
+
+    for uri in [check.as_str(), "/api/v1/clips/1/candidates"] {
+        let request = Request::get(uri).body(Body::empty()).unwrap();
+        let (status, body) = send(&fixture, request).await;
+
+        assert_eq!(status, StatusCode::FORBIDDEN, "{uri}");
+        assert_eq!(body["error"]["code"], "forbidden");
+    }
+    let named = get_json(&fixture, "/api/v1/clips/1/candidates").await.0;
+    assert_eq!(named, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

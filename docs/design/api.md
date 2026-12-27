@@ -13,6 +13,8 @@
 - List endpoints paginate.
 - Requests are parsed into validated types at the handler boundary.
 - Long operations return `202` with a job ID.
+- `GET /clips/{id}/candidates` and `GET /doctor?stream=<id>` start work, so outside a browser they
+  need the header `X-Dalsegno-Client`, with any value. The Web UI and the CLI send it.
 
 ## Endpoints
 

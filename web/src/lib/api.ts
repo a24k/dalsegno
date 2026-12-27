@@ -1,6 +1,8 @@
 // A typed client for /api/v1. Every response comes in the envelope of docs/design/api.md.
 
 export const API_BASE = '/api/v1'
+// Tells the service that a call is its own UI's, which a page of another site cannot claim.
+const CLIENT = { 'X-Dalsegno-Client': 'web' }
 
 export interface Meta {
   total: number
@@ -80,14 +82,16 @@ export function createClient(fetcher: Fetch = (...args) => fetch(...args)): Clie
   function send(path: string, method: string, body: unknown): Promise<Envelope<unknown>> {
     return request(path, {
       method,
-      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      headers: { ...CLIENT, Accept: 'application/json', 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
     })
   }
 
   return {
     async get<T>(path: string): Promise<Page<T>> {
-      const envelope = await request(path, { headers: { Accept: 'application/json' } })
+      const envelope = await request(path, {
+        headers: { ...CLIENT, Accept: 'application/json' },
+      })
       return { items: envelope.data as T, meta: envelope.meta }
     },
     async post<T>(path: string, body?: unknown): Promise<T> {

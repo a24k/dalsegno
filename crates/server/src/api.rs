@@ -46,6 +46,9 @@ const MAX_LIMIT: u32 = 200;
 const FETCH_SITE: HeaderName = HeaderName::from_static("sec-fetch-site");
 /// Poster frames made at once. More wait, so a flood of requests cannot start as many ffmpeg.
 const MAX_POSTERS: usize = 2;
+/// What the Web UI and the CLI send with every call. A page of another site cannot add it
+/// without a preflight, which this service never grants.
+const CLIENT: HeaderName = HeaderName::from_static("x-dalsegno-client");
 
 /// What the settings, diagnostics and job endpoints reach beyond the database.
 #[derive(Debug, Clone)]
@@ -501,6 +504,20 @@ fn is_cross_site(headers: &HeaderMap) -> bool {
     headers
         .get(FETCH_SITE)
         .is_some_and(|site| site != "same-origin" && site != "none")
+}
+
+/// Refuses a read that starts work unless it surely comes from the Web UI, the CLI or a person's
+/// address bar. Browsers leave `Sec-Fetch-Site` out over plain HTTP to anything but loopback, so
+/// its absence proves nothing, and the caller must then say who it is.
+pub(crate) fn check_own_request(headers: &HeaderMap) -> Result<(), ApiError> {
+    if headers.contains_key(CLIENT) || headers.contains_key(FETCH_SITE) {
+        return Ok(());
+    }
+    Err(ApiError::new(
+        StatusCode::FORBIDDEN,
+        "forbidden",
+        "this read starts work, so it needs the header X-Dalsegno-Client",
+    ))
 }
 
 /// Refuses state changes from other sites, whatever a proxy in front lets through (D-20), and

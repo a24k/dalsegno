@@ -1,12 +1,14 @@
 //! Settings, diagnostics and jobs asked for by hand (FR-U6, FR-C1, FR-C2, D-24).
 
-use crate::api::{ApiError, ApiState, Envelope, job_json, ok, store_error, with_database};
+use crate::api::{
+    ApiError, ApiState, Envelope, check_own_request, job_json, ok, store_error, with_database,
+};
 use crate::runner::now_ms;
 use crate::scheduler::SWEEP;
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use dalsegno_app::lifecycle::{FetchTarget, StreamTarget};
 use dalsegno_app::settings::SettingsError;
 use dalsegno_store::database::Database;
@@ -86,7 +88,11 @@ async fn video_id(state: &ApiState, stream: i64) -> Result<String, ApiError> {
 pub(crate) async fn doctor(
     State(state): State<ApiState>,
     Query(query): Query<DoctorQuery>,
+    headers: HeaderMap,
 ) -> Result<Json<Envelope>, ApiError> {
+    if query.stream.is_some() {
+        check_own_request(&headers)?;
+    }
     let video = match query.stream {
         Some(stream) => Some(video_id(&state, stream).await?),
         None => None,

@@ -1,11 +1,14 @@
 //! A client of the service's own API, which the CLI talks through (FR-C1).
 
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use serde::Deserialize;
 use serde_json::Value;
 use std::time::Duration;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 const API_PATH: &str = "/api/v1";
+/// Says that a call is not a page of another site, which the service asks of some reads.
+const CLIENT_HEADER: &str = "x-dalsegno-client";
 
 /// Why a call failed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -51,6 +54,10 @@ impl ApiClient {
         let base = base.trim_end_matches('/').to_string();
         let client = reqwest::Client::builder()
             .timeout(TIMEOUT)
+            .default_headers(HeaderMap::from_iter([(
+                HeaderName::from_static(CLIENT_HEADER),
+                HeaderValue::from_static("cli"),
+            )]))
             .build()
             .map_err(|_| ApiCallError::Unreachable(base.clone()))?;
         Ok(Self { client, base })
