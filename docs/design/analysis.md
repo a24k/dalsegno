@@ -231,5 +231,7 @@ error and precision/recall per commit of interest. Replacements proceed in this 
 segment alignment by offset voting, known-material masking with full-history matching,
 richer features, sub-second boundaries. Each must improve the report.
 
+[Full history and known material](history-matching.md) is the design proposed for the second of them.
+
 `crates/evaluation` is the harness, and [M7 evaluation](../reference/m7-evaluation.md) holds the
 baseline and says how to run it.
