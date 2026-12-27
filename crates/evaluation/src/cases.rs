@@ -19,6 +19,15 @@ const SLIP_SECONDS: f64 = 4.1;
 /// A cycle on a real stream once came this much short.
 const LONG_SLIP_SECONDS: f64 = 44.2;
 
+/// New videos of a long addition. Together they outlast the 11 minutes that a comparison keeps
+/// clear before a change.
+const LONG_ADDITION_VIDEOS: usize = 4;
+/// Songs can rise and fall alike for a while and be different audio, in seconds and in the
+/// logarithm of the amplitude.
+const ALIKE_SECONDS: f64 = 130.0;
+const ALIKE_STEP_SECONDS: f64 = 8.0;
+const ALIKE_DEPTH: f64 = 1.6;
+
 /// A stretch of a cycle, in seconds from its start.
 pub type Stretch = (f64, f64);
 
@@ -68,6 +77,8 @@ pub enum Kind {
     InsertionNoisy,
     /// Three videos more in a row.
     InsertionOfThree,
+    /// Four videos more in a row, each of which rises and falls like an old one for two minutes.
+    LongInsertionAlike,
     /// The same new video in three places.
     RepeatedInsertion,
     /// A second play of a video that the cycle already has.
@@ -98,7 +109,7 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order of the report.
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
         Self::Unchanged,
         Self::UnchangedLouder,
         Self::UnchangedNoisy,
@@ -110,6 +121,7 @@ impl Kind {
         Self::InsertionLouder,
         Self::InsertionNoisy,
         Self::InsertionOfThree,
+        Self::LongInsertionAlike,
         Self::RepeatedInsertion,
         Self::CopiedVideo,
         Self::ReturningVideo,
@@ -252,10 +264,27 @@ fn song(generator: &mut Generator, length: f64) -> Vec<f32> {
     [video(generator, length, false), silence(SILENCE_SECONDS)].concat()
 }
 
+/// Makes the start of two stretches rise and fall alike.
+fn make_alike(generator: &mut Generator, first: &mut [f32], second: &mut [f32]) {
+    let length = bins(ALIKE_SECONDS).min(first.len()).min(second.len());
+    let steps = first[..length]
+        .chunks_mut(bins(ALIKE_STEP_SECONDS))
+        .zip(second[..length].chunks_mut(bins(ALIKE_STEP_SECONDS)));
+    for (first, second) in steps {
+        let level = generator.between(-ALIKE_DEPTH, ALIKE_DEPTH) as f32;
+        first.iter_mut().chain(second).for_each(|value| {
+            // Silence between videos stays silent.
+            if *value > 0.0 {
+                *value += level;
+            }
+        });
+    }
+}
+
 /// Makes a case. The same kind and seed always give the same case.
 pub fn case(kind: Kind, seed: u64) -> Case {
     let mut generator = Generator::new(seed);
-    let Playlist { values, starts } = playlist(&mut generator);
+    let Playlist { mut values, starts } = playlist(&mut generator);
     // Away from the ends, so that three places and two videos always fit.
     let index = generator.below(VIDEOS / 3) + 2;
     let at = starts[index];
@@ -293,6 +322,22 @@ pub fn case(kind: Kind, seed: u64) -> Case {
             let songs: Vec<f32> = (0..3)
                 .flat_map(|_| song(&mut generator, SONG_SECONDS))
                 .collect();
+            edit.keep(&values[..at]);
+            edit.add(&songs);
+            edit.keep(&values[at..]);
+        }
+        Kind::LongInsertionAlike => {
+            let mut songs = Vec::new();
+            for video in 0..LONG_ADDITION_VIDEOS {
+                let mut song = song(&mut generator, SONG_SECONDS);
+                let old = index + 5 + 3 * video;
+                make_alike(
+                    &mut generator,
+                    &mut values[starts[old]..starts[old + 1]],
+                    &mut song,
+                );
+                songs.extend(song);
+            }
             edit.keep(&values[..at]);
             edit.add(&songs);
             edit.keep(&values[at..]);

@@ -211,6 +211,25 @@
       "period_error_max": 0.0
     },
     {
+      "kind": "long_insertion_alike",
+      "trials": 12,
+      "additions": 12,
+      "additions_found": 12,
+      "false_regions": 0,
+      "added_precision": 0.999,
+      "added_recall": 0.999,
+      "added_classed": 0.999,
+      "removed_precision": null,
+      "removed_recall": null,
+      "edge_error_mean": 1.0,
+      "edge_error_max": 1.0,
+      "checked": 12,
+      "signalled": 12,
+      "false_signals": 0,
+      "periods_missed": 0,
+      "period_error_max": 0.0
+    },
+    {
       "kind": "repeated_insertion",
       "trials": 12,
       "additions": 36,
