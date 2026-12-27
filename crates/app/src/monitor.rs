@@ -43,6 +43,9 @@ pub(crate) const DVR_MS: i64 = 120 * 3600 * 1000;
 /// its video must still be there to export.
 const LAST_CHANCE_MS: i64 = 24 * 3600 * 1000;
 const MILLIS_PER_SECOND: f64 = 1_000.0;
+/// A version's audio is held this far either side of its cycle, as comparison reads past the seam
+/// (D-11).
+const HOLD_MARGIN_SECONDS: f64 = 600.0;
 
 /// What a pass did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
@@ -229,8 +232,9 @@ impl Pass<'_> {
         report: MonitorReport,
     ) -> Result<MonitorReport, AcquireError> {
         let database = lock(self.database)?;
-        let version =
-            current_or_first_version(&database, self.row, program, self.data, period, self.now)?;
+        let version = database.atomically(|database| {
+            current_or_first_version(database, self.row, program, self.data, period, self.now)
+        })?;
         let Some(version) = version else {
             return Ok(report);
         };
@@ -520,7 +524,8 @@ impl Pass<'_> {
     }
 }
 
-/// Returns the version on air, recording the first one when a program has none yet.
+/// Returns the version on air, recording the first one when a program has none yet. Run this in a
+/// transaction, so that no version is left without its hold.
 fn current_or_first_version(
     database: &Database,
     row: &StreamRow,
@@ -536,7 +541,7 @@ fn current_or_first_version(
     if anchor < data.time_of(0) {
         return Ok(None);
     }
-    database.insert_version(&NewVersion {
+    let version = database.insert_version(&NewVersion {
         program_id: program,
         stream_id: row.id,
         period,
@@ -544,6 +549,7 @@ fn current_or_first_version(
         seen_at: now,
         on_air_from: anchor,
     })?;
+    hold_cycle(database, row, version, anchor, period)?;
     Ok(database.current_version(program)?)
 }
 
@@ -694,7 +700,8 @@ fn compare_cycles(
     })
 }
 
-/// Holds the audio of a version's cycle for good, when it is stored.
+/// Holds the audio of a version's cycle for good, with a margin either side, when the cycle is
+/// stored. Most of the margin after it has yet to be recorded, so margins are counted in fragments.
 fn hold_cycle(
     database: &Database,
     row: &StreamRow,
@@ -705,12 +712,13 @@ fn hold_cycle(
     let audio = row.stream.audio_itag;
     let first = database.fragment_at_time(row.id, audio, start)?;
     let last = database.fragment_at_time(row.id, audio, start + period)?;
-    if let (Some(sq_first), Some(sq_last)) = (first, last) {
+    if let (Some(first), Some(last)) = (first, last) {
+        let margin = (HOLD_MARGIN_SECONDS / row.stream.fragment_len).ceil() as u64;
         database.insert_hold(&NewHold {
             stream_id: row.id,
             itag: audio,
-            sq_first,
-            sq_last,
+            sq_first: first.saturating_sub(margin),
+            sq_last: last.saturating_add(margin),
             owner: HoldOwner::Version(version),
         })?;
     }
@@ -736,12 +744,15 @@ fn stored_regions(diff: &Diff) -> Result<Vec<NewRegion>, AcquireError> {
 mod tests {
     use super::*;
     use dalsegno_store::features::EnvelopeRow;
+    use dalsegno_store::fragments::FragmentRow;
     use dalsegno_store::programs::NewProgram;
     use dalsegno_store::streams::NewStream;
     use std::sync::{Arc, Mutex};
 
     const PERIOD: usize = 30_000;
     const ROW_BINS: usize = 600;
+    /// The audio of one row.
+    const FRAGMENT_SECONDS: f64 = ROW_BINS as f64 / BIN_RATE;
 
     /// Smoothed noise, which matches only itself.
     fn noise(seed: u64, bins: usize) -> Vec<f32> {
@@ -821,6 +832,59 @@ mod tests {
             }
         }
 
+        /// Records the audio fragments of everything stored so far.
+        fn store_audio(&self) {
+            let database = lock(&self.database).unwrap();
+            for sq in 1..self.next_sq {
+                let stream_time = (sq - 1) as f64 * FRAGMENT_SECONDS;
+                database
+                    .put_fragment(&FragmentRow {
+                        stream_id: self.row.id,
+                        itag: 140,
+                        sq,
+                        stream_time,
+                        duration: FRAGMENT_SECONDS,
+                        size: 1,
+                        fetched_at: 0,
+                    })
+                    .unwrap();
+            }
+        }
+
+        /// The stream time that each version's hold covers, oldest version first.
+        fn held(&self) -> Vec<(f64, f64)> {
+            let database = lock(&self.database).unwrap();
+            let mut statement = database
+                .connection()
+                .prepare(
+                    "SELECT sq_first, sq_last FROM retention_holds \
+                     WHERE version_id IS NOT NULL AND expires_at IS NULL ORDER BY version_id",
+                )
+                .unwrap();
+            statement
+                .query_map([], |row| {
+                    let (first, last): (i64, i64) = (row.get(0)?, row.get(1)?);
+                    let start = |sq: i64| (sq - 1) as f64 * FRAGMENT_SECONDS;
+                    Ok((start(first), start(last + 1)))
+                })
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap()
+        }
+
+        fn anchors(&self) -> Vec<(f64, f64)> {
+            let database = lock(&self.database).unwrap();
+            let mut statement = database
+                .connection()
+                .prepare("SELECT anchor_time, period_audio FROM versions ORDER BY id")
+                .unwrap();
+            statement
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap()
+        }
+
         fn pass(&self) -> MonitorReport {
             run_pass(&self.database, &self.row, 1_000).unwrap()
         }
@@ -858,6 +922,39 @@ mod tests {
 
         assert!((report.period.unwrap() - 3_000.0).abs() < 1.0, "{report:?}");
         assert_eq!(fixture.count("SELECT COUNT(*) FROM versions"), 1);
+    }
+
+    #[test]
+    fn every_version_is_held_with_ten_minutes_either_side() {
+        let mut fixture = Fixture::new();
+        fixture.row.stream.fragment_len = FRAGMENT_SECONDS;
+        let cycle = noise(28, PERIOD);
+        fixture.store(&[&cycle[..], &cycle, &cycle].concat());
+        fixture.store_audio();
+        fixture.pass();
+        assert_eq!(fixture.held().len(), 1, "the first version");
+        let changed = inserted(&cycle, 29);
+        fixture.store(&changed);
+        fixture.store_audio();
+        fixture.pass().opened.expect("a change");
+        fixture.store(&[&changed[..], &changed].concat());
+        fixture.store_audio();
+        fixture.pass().confirmed.expect("a new version");
+
+        let held = fixture.held();
+
+        assert_eq!(held.len(), 2);
+        for ((from, to), (anchor, period)) in held.into_iter().zip(fixture.anchors()) {
+            let (before, after) = (anchor - from, to - anchor - period);
+            assert!(
+                (600.0..=600.0 + FRAGMENT_SECONDS).contains(&before),
+                "{before} s before"
+            );
+            assert!(
+                (600.0..=600.0 + FRAGMENT_SECONDS).contains(&after),
+                "{after} s after"
+            );
+        }
     }
 
     #[test]
