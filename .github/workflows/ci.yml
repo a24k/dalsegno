@@ -30,6 +30,7 @@ jobs:
       rust: ${{ steps.areas.outputs.rust }}
       web: ${{ steps.areas.outputs.web }}
       image: ${{ steps.areas.outputs.image }}
+      scripts: ${{ steps.areas.outputs.scripts }}
     steps:
       # The merge commit and its parents, the first of which is the base branch.
       - if: github.event_name == 'pull_request'
@@ -38,7 +39,7 @@ jobs:
           fetch-depth: 2
       - id: areas
         run: |
-          rust=false web=false image=false
+          rust=false web=false image=false scripts=false
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             files=$(git diff --name-only --no-renames HEAD^1 HEAD)
           else
@@ -49,11 +50,21 @@ jobs:
               crates/* | Cargo.toml | Cargo.lock | rustfmt.toml) rust=true ;;
               web/*) web=true ;;
               Dockerfile | .dockerignore | compose.example.yaml) image=true ;;
+              .github/scripts/*) scripts=true ;;
               docs/* | *.md | LICENSE | renovate.json | .gitignore) ;;
-              *) rust=true web=true image=true ;;
+              *) rust=true web=true image=true scripts=true ;;
             esac
           done <<< "$files"
-          printf '%s\n' "rust=$rust" "web=$web" "image=$image" | tee -a "$GITHUB_OUTPUT"
+          printf '%s\n' "rust=$rust" "web=$web" "image=$image" "scripts=$scripts" | tee -a "$GITHUB_OUTPUT"
+
+  scripts:
+    needs: changes
+    if: needs.changes.outputs.scripts == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: shellcheck .github/scripts/*.sh
+      - run: .github/scripts/release-test.sh
 
   image:
     needs: changes
