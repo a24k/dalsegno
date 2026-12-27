@@ -151,4 +151,4 @@ Steps 2 and 3 are for a release candidate after the one that carries #147.
 - **Naming a `known` region by its clip.** No table holds which clip a region is, so this needs a migration.
 - **Merging versions that are the same loop.** False changes left several copies of one version. They cost search
   time and nothing else, as the newest that matches wins.
-- **Matching across different encodings or edits.** That needs richer features, the next step of M7.
+- **Matching across different encodings or edits.** That needs richer features, which are left out (D-35).
