@@ -250,7 +250,7 @@ Interpolating across more than 10 minutes is flagged as approximate in results.
 | --- | --- |
 | Audio files | 14 days from fetch, unless covered by a live hold (D-11, D-12). |
 | Video files | No base retention: kept only while covered by a live hold. |
-| Holds | A version's hold never expires. Others last 7 days past the owner's close. |
+| Holds | A version's hold covers its cycle and 10 minutes either side, and never expires. Others last 7 days past the owner's close. |
 | `fragments` rows | Kept with their files. |
 | Envelope | Same as audio. |
 | `lag_runs` | Same as audio. |

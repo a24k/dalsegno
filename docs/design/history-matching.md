@@ -1,6 +1,6 @@
 # Full history and known material
 
-**Status: proposed.** Nothing here is built. It covers the second step of
+**Status: accepted.** Only the first step is built. This covers the second step of
 [M7](../roadmap.md#m7-analysis-accuracy): matching against every past version, and what to do with material that
 plays many times in a cycle.
 
@@ -18,8 +18,8 @@ A registered clip then only gives a name to what step 2 finds.
 - The service compares with the previous version alone, so nothing is ever a `revival`.
 - It passes no registered clips to the comparison, so nothing is ever `known`, and a clip has no effect.
 - A recurring video that is put in one more place is reported as `new`, and its video is prefetched.
-- The first version of a program is never held, and later ones are held without the 10 minutes either side that
-  D-11 asks for.
+- Up to 0.7.0-rc.1 the first version of a program was never held, and later ones were held without the 10 minutes
+  either side that D-11 asks for.
 
 ## What the recordings show
 
@@ -101,8 +101,8 @@ wider: today it needs a registered clip. A long copy that is now `existing` but 
   A version is about 1.7 MB, and no more than one older version is in memory at a time.
 - Pass the registered clips to the comparison. Where one overlaps a `known` region, it names it.
 - Prefetch the video of `revival` as of `new`, since it may never have been exported. Leave `known` out.
-- Hold the first version of a program, and hold every version with the 10 minutes either side that D-11 asks for.
-  Versions held so far stay as they are, and can miss a match across their seam.
+- Hold every version, the first included, with 10 minutes either side (#165, built). Versions held before that stay
+  as they are, and can miss a match across their seam.
 
 ### What does not change
 
@@ -121,7 +121,7 @@ place, the same directly before an addition, and one inside an addition. Then:
 
 ## Order of work
 
-1. Hold the first version and the margins. This is worth doing first, as audio that has expired cannot be held later.
+1. Hold the first version and the margins. Done first, as audio that has expired cannot be held later.
 2. The second search in `core`, with the evaluation cases.
 3. Older versions and registered clips in the service.
 
