@@ -49,6 +49,7 @@ npm run lint
 npm run check
 npm test
 npm run build
+npm audit --audit-level=high
 cargo build --package dalsegno --package dalsegno-e2e-seed
 npm run e2e
 ```
