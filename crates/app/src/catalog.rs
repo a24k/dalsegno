@@ -9,12 +9,34 @@ use dalsegno_store::features::{ENVELOPE_FEATURE, EnvelopeRow};
 use dalsegno_store::known::{KnownClipRow, NewKnownClip};
 use dalsegno_store::programs::NewProgram;
 
+/// Longest tag, or text of a program that becomes one, in bytes. Far past any real description.
+pub const MAX_TAG_BYTES: usize = 4096;
+/// Longest output folder with its parents, in bytes. A path of a file system holds 4096.
+const MAX_OUTPUT_DIR_BYTES: usize = 1024;
+
+/// Whether text holds control characters, which reach file tags, logs and terminals.
+pub fn has_control(text: &str) -> bool {
+    text.chars().any(char::is_control)
+}
+
+/// Whether text of several lines holds control characters other than line breaks and tabs.
+pub fn has_control_in_lines(text: &str) -> bool {
+    text.chars()
+        .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+}
+
 /// Why a program cannot be stored.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ProgramError {
     /// The short name starts every output name.
     #[error("the short name is empty")]
     EmptyShortName,
+    /// A text is longer than anything it is used for allows.
+    #[error("the {0} is too long")]
+    TooLong(&'static str),
+    /// A text holds a control character.
+    #[error("the {0} holds a control character")]
+    ControlCharacter(&'static str),
     /// A name, folder or template is unusable.
     #[error("{0}")]
     Name(#[from] NameError),
@@ -25,6 +47,21 @@ pub fn check_program(program: &NewProgram) -> Result<(), ProgramError> {
     if program.short_name.trim().is_empty() {
         return Err(ProgramError::EmptyShortName);
     }
+    check_lengths(program)?;
+    let is_bad_line = |text: &Option<String>| text.as_deref().is_some_and(has_control);
+    if is_bad_line(&program.artist) {
+        return Err(ProgramError::ControlCharacter("artist"));
+    }
+    if is_bad_line(&program.content_date) {
+        return Err(ProgramError::ControlCharacter("content date"));
+    }
+    if program
+        .description
+        .as_deref()
+        .is_some_and(has_control_in_lines)
+    {
+        return Err(ProgramError::ControlCharacter("description"));
+    }
     check_output_dir(&program.output_dir)?;
     check_template(
         &program.name_template,
@@ -32,6 +69,27 @@ pub fn check_program(program: &NewProgram) -> Result<(), ProgramError> {
         &program.addition_suffix,
     )?;
     Ok(())
+}
+
+fn check_lengths(program: &NewProgram) -> Result<(), ProgramError> {
+    let given = |text: &Option<String>| text.as_deref().map_or(0, str::len);
+    let lengths = [
+        ("short name", program.short_name.len(), MAX_TAG_BYTES),
+        ("name template", program.name_template.len(), MAX_TAG_BYTES),
+        ("suffix", program.addition_suffix.len(), MAX_TAG_BYTES),
+        ("artist", given(&program.artist), MAX_TAG_BYTES),
+        ("content date", given(&program.content_date), MAX_TAG_BYTES),
+        ("description", given(&program.description), MAX_TAG_BYTES),
+        (
+            "output folder",
+            program.output_dir.len(),
+            MAX_OUTPUT_DIR_BYTES,
+        ),
+    ];
+    match lengths.iter().find(|(_, length, most)| length > most) {
+        Some((field, ..)) => Err(ProgramError::TooLong(field)),
+        None => Ok(()),
+    }
 }
 
 /// A stretch of a stream to keep as known material.

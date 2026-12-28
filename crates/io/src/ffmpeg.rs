@@ -160,6 +160,8 @@ impl Ffmpeg {
             "1".into(),
             "-q:v".into(),
             "2".into(),
+            "-update".into(),
+            "1".into(),
             output.into(),
         ]);
         run(&self.ffmpeg, &args, FRAME_TIMEOUT).await.map(|_| ())
@@ -182,6 +184,8 @@ impl Ffmpeg {
             "1".into(),
             "-q:v".into(),
             "2".into(),
+            "-update".into(),
+            "1".into(),
             output.into(),
         ]);
         run(&self.ffmpeg, &args, FRAME_TIMEOUT).await.map(|_| ())
@@ -206,6 +210,8 @@ impl Ffmpeg {
             "1".into(),
             "-q:v".into(),
             "4".into(),
+            "-update".into(),
+            "1".into(),
             output.into(),
         ]);
         run(&self.ffmpeg, &args, FRAME_TIMEOUT).await.map(|_| ())
@@ -770,6 +776,10 @@ mod tests {
         );
         let frame = dir.path().join("poster.jpg");
         tools.extract_frame(&video, 1.0, &frame).await.unwrap();
+        // Without `-update`, ffmpeg reads this name as a numbered sequence.
+        let numbered = dir.path().join("Take 100%d (2026).jpg");
+        tools.extract_frame(&video, 1.0, &numbered).await.unwrap();
+        assert!(numbered.exists());
         let sheet = dir.path().join("sheet.jpg");
         let layout = sprite_layout(0.0, 6.0).unwrap();
         tools.sprite(&video, &sheet, &layout).await.unwrap();

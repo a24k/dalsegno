@@ -61,13 +61,14 @@ the numeric IDs of `/streams`.
 minutes, and answers `201` with the `stream` and the `probe`. A stream already registered is a
 `409` `already_registered`, audio that does not pass its checks a `422` `no_audio`, and any
 other failed probe a `502` `probe_failed` with the reason in the service log. `PATCH
-/streams/{id}` takes `{"title"}` of 1 to 300 characters. `POST /streams/{id}/link` takes
-`{"program": <id>}` and is refused with `409` when the program has versions from another
+/streams/{id}` takes `{"title"}` of 1 to 300 characters, none of them control characters.
+`POST /streams/{id}/link` takes `{"program": <id>}` and is refused with `409` when the program has versions from another
 stream, which analysis cannot continue yet, or when the stream already has versions under its
 own program. A program is `short_name`, `output_dir`, `name_template`, `addition_suffix`,
 `artist`, `content_date` and `description`, the first two required and the template and suffix
 defaulting; `POST` answers `201` and `PUT` replaces the whole of it, and each answer adds the
-`stream_ids` linked to it. The folder and the template are checked before anything is stored.
+`stream_ids` linked to it. The folder, the template and the texts, of at most 4096 bytes each and
+without control characters, are checked before anything is stored.
 `GET /programs/{id}/versions` and `/changes` page newest first. A stream stores a known clip
 from its envelope with `POST /programs/{id}/known-clips`, which takes `name`, `stream`, `start`
 and `end` in stream time, at most 1800 s long, and is refused with `409` where the stored

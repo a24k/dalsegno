@@ -7,7 +7,7 @@ use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use dalsegno_app::catalog::KnownStretch;
+use dalsegno_app::catalog::{KnownStretch, has_control};
 use dalsegno_store::known::KnownClipRow;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -60,6 +60,9 @@ pub(crate) async fn add_known_clip(
     let name = request.name.trim().to_string();
     if name.is_empty() || name.chars().count() > MAX_NAME_CHARS {
         return Err(invalid("the name must be from 1 to 200 characters"));
+    }
+    if has_control(&name) {
+        return Err(invalid("the name holds a control character"));
     }
     let length = request.end - request.start;
     if request.start < 0.0 || !(length > 0.0 && length <= MAX_CLIP_SECONDS) {

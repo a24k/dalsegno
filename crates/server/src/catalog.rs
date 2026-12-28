@@ -9,7 +9,7 @@ use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use dalsegno_app::acquisition::video_id_of;
-use dalsegno_app::catalog::check_program;
+use dalsegno_app::catalog::{check_program, has_control};
 use dalsegno_app::error::AcquireError;
 use dalsegno_app::export::{DEFAULT_SUFFIX, DEFAULT_TEMPLATE, NewProgram};
 use dalsegno_store::database::Database;
@@ -198,6 +198,9 @@ pub(crate) async fn patch_stream(
     let title = request.title.trim().to_string();
     if title.is_empty() || title.chars().count() > MAX_TITLE_CHARS {
         return Err(invalid("the title must be from 1 to 300 characters"));
+    }
+    if has_control(&title) {
+        return Err(invalid("the title holds a control character"));
     }
     with_database(&state.database, move |database| {
         database
@@ -433,7 +436,7 @@ mod tests {
         let uri = format!("/api/v1/streams/{}", fixture.stream);
         let too_long = "t".repeat(301);
 
-        for title in ["   ", too_long.as_str()] {
+        for title in ["   ", too_long.as_str(), "two\nlines", "\u{1b}[31mred"] {
             let (status, _) = send_body(&fixture, "PATCH", &uri, json!({ "title": title })).await;
             assert_eq!(status, StatusCode::BAD_REQUEST);
         }
@@ -477,6 +480,10 @@ mod tests {
             json!({ "short_name": "Example TV", "output_dir": "/etc" }),
             json!({ "short_name": "Example TV", "output_dir": "x", "name_template": "{oops}" }),
             json!({ "short_name": "Example TV" }),
+            json!({ "short_name": "Example TV", "output_dir": "x", "artist": "a".repeat(4097) }),
+            json!({ "short_name": "Example TV", "output_dir": "x", "artist": "a\u{0}b" }),
+            json!({ "short_name": "Example TV", "output_dir": "x", "description": "a\u{1b}b" }),
+            json!({ "short_name": "Example TV", "output_dir": (vec!["a"; 600].join("/")) }),
             json!({ "short_name": "Example TV", "output_dir": "x", "channel_id": "UC" }),
         ];
 
