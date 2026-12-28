@@ -86,9 +86,11 @@ jobs:
         run: |
           docker run --rm dalsegno ffmpeg -hide_banner -h protocol=https \
             | grep -- '-max_redirects' > /dev/null
-      - name: The service starts and serves the Web UI
+      - name: The service starts without root or any capability, and serves the Web UI
         run: |
-          docker run --detach --name dalsegno --publish 127.0.0.1:8737:8737 dalsegno
+          test "$(docker inspect --format '{{.Config.User}}' dalsegno)" = 1000:1000
+          docker run --detach --name dalsegno --publish 127.0.0.1:8737:8737 \
+            --cap-drop ALL --security-opt no-new-privileges --volume dalsegno-data:/data dalsegno
           for attempt in 1 2 3 4 5 6 7 8 9 10; do
             if curl --fail --silent --output index.html http://127.0.0.1:8737/; then
               break

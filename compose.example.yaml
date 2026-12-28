@@ -4,11 +4,17 @@ services:
     # A release line, so that updates are a decision. See D-32 before going back to an older one.
     image: ghcr.io/a24k/dalsegno:0.7
     restart: unless-stopped
-    # Root by default, which can create /data and give exports an owner with --owner. If the
-    # library is on NFS with root squashing, run as its owner instead, and give ./data that owner
-    # first, or the service stops with an error naming /data.
-    # user: "${DALSEGNO_UID}:${DALSEGNO_GID}"
-    # Loopback only. Anything wider needs an authenticating proxy in front (D-20).
+    # The owner of the library, so that exports can be written there and belong to it, also on NFS
+    # with root squashing. Make ./data before the first start and give it this owner, or Docker
+    # makes it for root and the service stops with an error naming /data.
+    user: "${DALSEGNO_UID:-1000}:${DALSEGNO_GID:-1000}"
+    # The service needs no privilege. Only DALSEGNO_LIBRARY_OWNER with another owner than `user`
+    # does: that takes `user: "0:0"` and `cap_add: [CHOWN, DAC_OVERRIDE]`.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Keep the 127.0.0.1: prefix. The service listens on every address inside the container, so
+    # without it anyone who reaches this host reaches an API with no login. Anything wider needs an
+    # authenticating proxy in front (D-20).
     ports:
       - "127.0.0.1:8737:8737"
     volumes:
@@ -24,7 +30,7 @@ services:
       DALSEGNO_PUBLIC_URL: "${DALSEGNO_PUBLIC_URL:-}"
       # A summary of every stream once a day, at this time in Japan.
       # DALSEGNO_DAILY_SUMMARY: "09:00"
-      # Exported files: octal mode, and uid:gid when the library needs another owner.
+      # Exported files: octal mode, and uid:gid when they need another owner than `user` above.
       # DALSEGNO_LIBRARY_MODE: "640"
       # DALSEGNO_LIBRARY_OWNER: "1000:1000"
       DALSEGNO_PLEX_URL: "${DALSEGNO_PLEX_URL:-}"

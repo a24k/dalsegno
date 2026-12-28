@@ -175,14 +175,19 @@ The work area is on local disk, and finished output is transferred to the NAS li
   `v1.2.3-rc.1` publishes only `1.2.3-rc.1`. The merge of a pull request that raises the version
   makes the tag, and any other merge publishes nothing (D-32).
 - **Volumes:** `/data` local disk, `/config` settings and cookie, `/library` NAS.
-- **User:** root by default, so `/data` can be created and an export can set its owner
-  with `--owner`. On an NFS library with root squashing, run as the library owner's uid:gid,
-  and give `/data` that owner first. If `/data` cannot be written, the service stops with an
-  error that names it.
+- **User:** 1000:1000 by default, with no capability and no way to gain one. Run it as the library
+  owner's uid:gid, which works on an NFS library with root squashing too, and give `/data` that
+  owner first. If `/data` cannot be written, the service stops with an error that names it. Only
+  exports that must belong to someone else (`DALSEGNO_LIBRARY_OWNER`) need root, with `CHOWN` to
+  give them away and `DAC_OVERRIDE` to write in a library of that owner.
+- **Address:** the image listens on every address of its container, as a published port or a proxy
+  on a Docker network reaches it no other way. The port is therefore published with the
+  `127.0.0.1:` prefix, or not at all behind such a proxy.
 - **IPv6:** needs `enable_ipv6` with an address range, or host networking; otherwise IPv4
   is used.
 - **Optional:** `/dev/dri` for VAAPI decoding during black detection. When Docker runs in a
-  Proxmox LXC, the device must also be passed through at the LXC level.
+  Proxmox LXC, the device must also be passed through at the LXC level. The service's user needs
+  the device's group (`group_add`).
 
 ## Technology
 

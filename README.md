@@ -33,6 +33,7 @@ The image `ghcr.io/a24k/dalsegno` holds the service, the CLI, yt-dlp and ffmpeg.
 
 ```sh
 cp compose.example.yaml compose.yaml   # then set the library path and the settings below
+mkdir -p data config                   # owned by the user the service runs as, 1000:1000 if unset
 docker compose up -d
 docker compose exec dalsegno dalsegno add <video-id>
 docker compose exec dalsegno dalsegno start <video-id>
@@ -44,6 +45,17 @@ authenticating proxy in front (D-20). It answers only to loopback names, address
 of `DALSEGNO_PUBLIC_URL`, so set that when a proxy forwards its own host name. Pin an exact release or a release line such as `0.7`, so
 that updates are a decision; release candidates (`-rc.N`) move neither `latest` nor a line
 (D-32).
+
+The service runs as 1000:1000, or as the `user` in `compose.yaml`, which should own the library.
+It ran as root up to 0.7, so before the first start of a later version, give that user what root
+made: the data directory, and in the library the program folders and `.dalsegno-tmp`. Otherwise
+the service stops with an error naming `/data`, or an export cannot be published.
+
+```sh
+docker compose down
+sudo chown -R 1000:1000 data                        # the uid:gid of `user`
+sudo find /path/to/library -user root -exec chown 1000:1000 {} +
+```
 
 ## Configuration
 
@@ -63,7 +75,7 @@ the environment or the command line only.
 | `DALSEGNO_PUBLIC_URL` | none | Base of the links in notifications. |
 | `DALSEGNO_DAILY_SUMMARY` | off | Time of a daily summary, `HH:MM` in Japan time. |
 | `DALSEGNO_LIBRARY_MODE` | `640` | Octal mode of exported files in the library. |
-| `DALSEGNO_LIBRARY_OWNER` | none | `uid:gid` of exported files, when they must differ from the service's. |
+| `DALSEGNO_LIBRARY_OWNER` | none | `uid:gid` of exported files, when they must differ from the service's. Needs root with the capabilities in `compose.example.yaml`. |
 | `DALSEGNO_PLEX_URL`, `DALSEGNO_PLEX_TOKEN`, `DALSEGNO_PLEX_SECTION` | none | Optional: a Plex server and library section to ask for a scan after publishing. All three are needed. |
 | `DALSEGNO_IP_POLICY` | `v6-first` | `v6-first`, `v4-first`, `v6-only` or `v4-only`. |
 | `DALSEGNO_REQUESTS_PER_SECOND`, `DALSEGNO_CONCURRENCY` | `4`, `4` | The one request budget shared by every stream and job. |
