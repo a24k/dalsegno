@@ -1,12 +1,14 @@
 //! Settings, diagnostics and jobs asked for by hand (FR-U6, FR-C1, FR-C2, D-24).
 
-use crate::api::{ApiError, ApiState, Envelope, job_json, ok, store_error, with_database};
+use crate::api::{
+    ApiError, ApiState, Envelope, check_own_request, job_json, ok, store_error, with_database,
+};
 use crate::runner::now_ms;
 use crate::scheduler::SWEEP;
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use dalsegno_app::lifecycle::{FetchTarget, StreamTarget};
 use dalsegno_app::settings::SettingsError;
 use dalsegno_store::database::Database;
@@ -86,9 +88,24 @@ async fn video_id(state: &ApiState, stream: i64) -> Result<String, ApiError> {
 pub(crate) async fn doctor(
     State(state): State<ApiState>,
     Query(query): Query<DoctorQuery>,
+    headers: HeaderMap,
 ) -> Result<Json<Envelope>, ApiError> {
+    if query.stream.is_some() {
+        check_own_request(&headers)?;
+    }
     let video = match query.stream {
         Some(stream) => Some(video_id(&state, stream).await?),
+        None => None,
+    };
+    // Each check runs yt-dlp several times, and many at once would look like a bot.
+    let _running = match video {
+        Some(_) => Some(state.stream_check.try_lock().map_err(|_| {
+            ApiError::new(
+                StatusCode::CONFLICT,
+                "check_running",
+                "a stream is already being checked, try again in a few minutes",
+            )
+        })?),
         None => None,
     };
     let acquisition = &state.services.acquisition;
@@ -372,6 +389,20 @@ mod tests {
         }
         let (_, jobs) = get_json(&fixture, "/api/v1/jobs").await;
         assert_eq!(jobs["meta"]["total"], 0);
+    }
+
+    #[tokio::test]
+    async fn only_one_stream_is_checked_at_a_time() {
+        let fixture = fixture();
+        let _running = fixture.state.stream_check.try_lock().unwrap();
+
+        let uri = format!("/api/v1/doctor?stream={}", fixture.stream);
+        let (status, body) = get_json(&fixture, &uri).await;
+        let (plain, _) = get_json(&fixture, "/api/v1/doctor").await;
+
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(body["error"]["code"], "check_running");
+        assert_eq!(plain, StatusCode::OK);
     }
 
     #[tokio::test]

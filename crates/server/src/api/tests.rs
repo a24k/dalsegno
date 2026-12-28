@@ -77,7 +77,10 @@ pub(crate) async fn send(fixture: &Fixture, request: Request<Body>) -> (StatusCo
 }
 
 pub(crate) async fn get_json(fixture: &Fixture, uri: &str) -> (StatusCode, Value) {
-    let request = Request::get(uri).body(Body::empty()).unwrap();
+    let request = Request::get(uri)
+        .header(CLIENT, "test")
+        .body(Body::empty())
+        .unwrap();
     send(fixture, request).await
 }
 
@@ -290,6 +293,86 @@ async fn a_foreign_origin_can_still_read() {
         .unwrap();
 
     assert_eq!(send(&fixture, request).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn every_answer_forbids_framing_and_guessing_its_type() {
+    let fixture = fixture();
+    let ok = Request::get("/api/v1/streams").body(Body::empty());
+    let page = Request::get("/changes/7").body(Body::empty());
+    let refused = Request::get("/api/v1/streams")
+        .header(header::HOST, "rebind.example")
+        .body(Body::empty());
+
+    for request in [ok, page, refused] {
+        let response = router(fixture.state.clone())
+            .oneshot(request.unwrap())
+            .await
+            .unwrap();
+        let text = |name| response.headers()[name].to_str().unwrap();
+        assert!(text(header::CONTENT_SECURITY_POLICY).contains("frame-ancestors 'none'"));
+        assert_eq!(text(header::X_FRAME_OPTIONS), "DENY");
+        assert_eq!(text(header::X_CONTENT_TYPE_OPTIONS), "nosniff");
+        assert_eq!(text(header::REFERRER_POLICY), "same-origin");
+    }
+}
+
+async fn get_from_site(fixture: &Fixture, uri: &str, site: &str) -> StatusCode {
+    let request = Request::get(uri)
+        .header(FETCH_SITE, site)
+        .body(Body::empty())
+        .unwrap();
+    let response = router(fixture.state.clone())
+        .oneshot(request)
+        .await
+        .unwrap();
+    response.status()
+}
+
+#[tokio::test]
+async fn another_site_cannot_call_the_api_even_to_read() {
+    let fixture = fixture();
+    let uri = "/api/v1/streams";
+
+    for site in ["cross-site", "same-site"] {
+        assert_eq!(
+            get_from_site(&fixture, uri, site).await,
+            StatusCode::FORBIDDEN,
+            "{site}"
+        );
+    }
+    for site in ["same-origin", "none"] {
+        assert_eq!(
+            get_from_site(&fixture, uri, site).await,
+            StatusCode::OK,
+            "{site}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_read_that_starts_work_says_who_asks() {
+    let fixture = fixture();
+    let check = format!("/api/v1/doctor?stream={}", fixture.stream);
+
+    for uri in [check.as_str(), "/api/v1/clips/1/candidates"] {
+        let request = Request::get(uri).body(Body::empty()).unwrap();
+        let (status, body) = send(&fixture, request).await;
+
+        assert_eq!(status, StatusCode::FORBIDDEN, "{uri}");
+        assert_eq!(body["error"]["code"], "forbidden");
+    }
+    let named = get_json(&fixture, "/api/v1/clips/1/candidates").await.0;
+    assert_eq!(named, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_link_from_another_site_still_opens_a_page() {
+    let fixture = fixture();
+
+    let status = get_from_site(&fixture, "/changes/7", "cross-site").await;
+
+    assert_ne!(status, StatusCode::FORBIDDEN);
 }
 
 #[tokio::test]

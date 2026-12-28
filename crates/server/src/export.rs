@@ -146,6 +146,7 @@ pub(crate) async fn get_poster(
         .at
         .ok_or_else(|| invalid("give at, in seconds from the start"))?;
     let tools = find_tools()?;
+    let _permit = state.posters.acquire().await.map_err(internal)?;
     let bytes = state
         .library
         .poster_frame(&tools, id, at)

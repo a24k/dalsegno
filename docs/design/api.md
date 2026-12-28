@@ -13,6 +13,8 @@
 - List endpoints paginate.
 - Requests are parsed into validated types at the handler boundary.
 - Long operations return `202` with a job ID.
+- `GET /clips/{id}/candidates` and `GET /doctor?stream=<id>` start work, so outside a browser they
+  need the header `X-Dalsegno-Client`, with any value. The Web UI and the CLI send it.
 
 ## Endpoints
 
@@ -155,7 +157,8 @@ override, and applies them at once (D-24); a bootstrap key is refused as `bootst
 
 `GET /doctor` runs the diagnostics in the service, and with `?stream=<id>` also resolves the
 stream's URL over each family and probes its formats. A failed probe says so, with the reason in
-the service log.
+the service log. One stream is checked at a time, and a second request meanwhile is a `409`
+`check_running`.
 
 ## CLI
 

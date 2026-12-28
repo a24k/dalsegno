@@ -115,9 +115,14 @@ impl FetchReport {
 /// The database, shared by tasks and locked for short operations only.
 pub type SharedDatabase = Arc<std::sync::Mutex<Database>>;
 
-/// Locks the database.
+/// Locks the database. A task that panicked while it held the lock leaves it usable: its
+/// transaction rolled back as the panic unwound, so one bad fragment cannot stop the service.
 pub fn lock(database: &SharedDatabase) -> Result<MutexGuard<'_, Database>, AcquireError> {
-    database.lock().map_err(|_| AcquireError::Task)
+    Ok(database.lock().unwrap_or_else(|poisoned| {
+        tracing::error!("a task panicked while it held the database, which stays in use");
+        database.clear_poison();
+        poisoned.into_inner()
+    }))
 }
 
 /// Where a fetch records what it stored.
@@ -391,4 +396,44 @@ fn outcome_of(sq: u64, response: &FragmentResponse) -> Outcome {
             sequence_num: response.sequence_num,
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dalsegno_store::programs::NewProgram;
+
+    #[test]
+    fn a_panic_under_the_lock_rolls_back_and_leaves_the_database_usable() {
+        let database: SharedDatabase =
+            Arc::new(std::sync::Mutex::new(Database::open_in_memory().unwrap()));
+        let shared = Arc::clone(&database);
+        let panicked = std::thread::spawn(move || {
+            let guard = lock(&shared).unwrap();
+            let _ = guard.atomically(|database| -> Result<(), AcquireError> {
+                database.insert_program(&NewProgram {
+                    short_name: "Example TV".to_string(),
+                    channel_id: None,
+                    name_template: "{name}".to_string(),
+                    addition_suffix: "x".to_string(),
+                    artist: None,
+                    content_date: None,
+                    description: None,
+                    output_dir: "Example TV".to_string(),
+                })?;
+                panic!("a decoder gave up");
+            });
+        })
+        .join();
+
+        assert!(panicked.is_err());
+        assert!(
+            lock(&database)
+                .unwrap()
+                .list_programs(10, 0)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(!database.is_poisoned());
+    }
 }

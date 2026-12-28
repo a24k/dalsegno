@@ -1,14 +1,14 @@
 //! The boundary editor's data: candidates, a preview to play and a thumbnail sprite for each
 //! edge of a draft clip (FR-E2, FR-E4).
 
-use crate::api::{ApiError, ApiState, Envelope, job_json, ok};
+use crate::api::{ApiError, ApiState, Envelope, check_own_request, job_json, ok};
 use crate::changes::clip_json;
 use crate::operations::invalid;
 use crate::runner::now_ms;
 use axum::Json;
 use axum::body::Body;
 use axum::extract::{Path, Query, Request, State};
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use dalsegno_app::acquisition::Library;
 use dalsegno_app::error::AcquireError;
@@ -57,7 +57,9 @@ fn queued(library: &Library, clip: i64) -> Result<JobRow, ApiError> {
 pub(crate) async fn clip_candidates(
     State(state): State<ApiState>,
     Path(id): Path<i64>,
+    headers: HeaderMap,
 ) -> Result<(StatusCode, Json<Envelope>), ApiError> {
+    check_own_request(&headers)?;
     let library = state.library.clone();
     spawn_blocking(move || {
         let editor = editor_state(&library, id)?;
@@ -214,7 +216,7 @@ mod tests {
     }
 
     async fn raw(fixture: &Fixture, uri: &str, range: Option<&str>) -> Response {
-        let mut request = Request::get(uri);
+        let mut request = Request::get(uri).header("x-dalsegno-client", "test");
         if let Some(range) = range {
             request = request.header(header::RANGE, range);
         }
@@ -433,6 +435,10 @@ mod tests {
             header::CACHE_CONTROL,
             header::LAST_MODIFIED,
             header::ETAG,
+            header::CONTENT_SECURITY_POLICY,
+            header::X_FRAME_OPTIONS,
+            header::X_CONTENT_TYPE_OPTIONS,
+            header::REFERRER_POLICY,
         ];
         let names: Vec<_> = response.headers().keys().cloned().collect();
         assert!(names.iter().all(|name| known.contains(name)), "{names:?}");
