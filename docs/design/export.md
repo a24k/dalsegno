@@ -79,8 +79,12 @@ start within a millisecond of each other, and no input `-ss` is needed (D-06).
 ```text
 ffmpeg -i video -i audio -map 0:v -map 1:a -c copy -t <duration> \
   -movflags +faststart -metadata title=... -metadata artist=... \
-  -metadata date=... -metadata description=... <work>/<name>.mp4
+  -metadata date=... -metadata description=... \
+  [-metadata:s:a:0 language=<code>] <work>/<name>.mp4
 ```
+
+The language is the program's `audio_language`, left out when it has none. It goes into the audio
+track only: Plex's NFO agent reads no language from the `.nfo`.
 
 The `unknown-length element` warning from concatenated WebM is expected and filtered.
 Other ffmpeg errors fail the job with the tail of stderr attached.

@@ -164,6 +164,7 @@ pub(crate) fn ensure_program(
         artist: None,
         content_date: None,
         description: None,
+        audio_language: None,
         output_dir,
     };
     database.atomically(|database| {

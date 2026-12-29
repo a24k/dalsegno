@@ -106,7 +106,7 @@ The run itself found these, fixed before the release:
 | A whole-cycle export filled the disk, and recording stopped with it | #100, in rc.19 |
 | Saving an edge that remakes its preview looked like losing it | #102, in rc.18 |
 
-Plex shows no audio language for an exported clip; tagging it is #97, with no milestone.
+Plex shows no audio language for an exported clip; tagging it is #97, in milestone 8.
 
 Changes 17 and 18 turned out to be one passing slip of about 4 s inside a long part, not two
 playlist changes. Telling such a slip from a replacement is #91, in milestone 7.

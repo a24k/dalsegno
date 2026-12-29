@@ -163,6 +163,7 @@ fn record_change(database: &Database, now: i64) -> anyhow::Result<(i64, i64)> {
         artist: None,
         content_date: None,
         description: None,
+        audio_language: None,
         output_dir: "Example TV".to_string(),
     })?;
     database.link_stream_to_program(stream, program)?;
