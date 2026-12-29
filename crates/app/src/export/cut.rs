@@ -5,8 +5,10 @@ use super::MAX_CLIP_SECONDS;
 use crate::acquisition::Library;
 use crate::error::AcquireError;
 use crate::fetch::lock;
+use crate::zone::{abbreviation, local_time};
+use chrono_tz::Tz;
 use dalsegno_core::export::{
-    ExportKind, ExportName, FragmentRange, JstTime, NameParts, NfoParts, Piece, check_air_time,
+    ExportKind, ExportName, FragmentRange, LocalTime, NameParts, NfoParts, Piece, check_air_time,
     given_name, plan_cut, render_name, render_nfo, sanitise_info,
 };
 use dalsegno_io::ffmpeg::{Assembly, Ffmpeg, MediaFacts, Tags};
@@ -59,6 +61,8 @@ pub(crate) struct CutRequest {
     pub period: Option<f64>,
     /// The moment the name refers to, in Unix seconds.
     pub named_at: i64,
+    /// The time zone of the name, the date and the description.
+    pub zone: Tz,
     /// Checked for a full cycle (FR-E5).
     pub air_time: Option<AirTime>,
     /// Goes ahead with a cycle outside its air time, or with no air time given.
@@ -117,15 +121,16 @@ fn proposed_tags(
     row: &StreamRow,
 ) -> Tags {
     let program = &program.program;
-    let named = JstTime::from_unix(request.named_at);
+    let named = local_time(request.named_at, request.zone);
     let length = length_text(request.duration);
     let description = match request.kind {
         ExportKind::Addition => format!("Only the part added to the loop, {length} long."),
         ExportKind::FirstCycle | ExportKind::Cycle => {
             program.description.clone().unwrap_or_else(|| {
                 format!(
-                    "The whole loop as it ran from {} JST, {length} long.",
-                    named.iso_minute()
+                    "The whole loop as it ran from {} {}, {length} long.",
+                    named.iso_minute(),
+                    abbreviation(request.named_at, request.zone)
                 )
             })
         }
@@ -313,13 +318,13 @@ impl Assembler<'_> {
     }
 
     /// Joins the fragments and writes the finished folder. `named_at` is the moment the name
-    /// refers to, in Unix seconds.
+    /// refers to.
     pub(crate) async fn build(
         &self,
         clip: &ClipRow,
         range: FragmentRange,
         tags: Tags,
-        named_at: i64,
+        named_at: LocalTime,
         on_time: &(dyn Fn(f64) + Send + Sync),
     ) -> Result<CutReport, AcquireError> {
         let name = clip.clip.name.clone();
@@ -404,7 +409,7 @@ pub(crate) fn prepare(
             name: &program.program.short_name,
             suffix: &program.program.addition_suffix,
             kind: request.kind,
-            at: request.named_at,
+            at: local_time(request.named_at, request.zone),
         })?,
     };
     let tags = proposed_tags(&name, request, program, row);
@@ -423,6 +428,7 @@ mod tests {
             duration: 3_414.0,
             period: None,
             named_at: 1_793_372_160,
+            zone: Tz::Asia__Tokyo,
             air_time: None,
             override_air_time: false,
             accept_length: false,
@@ -502,6 +508,27 @@ mod tests {
         assert_eq!(
             tags.description,
             "The whole loop as it ran from 2026-10-30 23:56 JST, 56:54 long."
+        );
+    }
+
+    #[test]
+    fn the_name_the_date_and_the_description_follow_the_zone() {
+        let mut bare = program();
+        bare.program.description = None;
+        bare.program.content_date = None;
+        let elsewhere = CutRequest {
+            named_at: 1_793_372_160 + 3_600,
+            zone: Tz::Europe__Paris,
+            ..request(ExportKind::Cycle)
+        };
+
+        let (name, tags) = prepare(&elsewhere, &bare, &stream()).unwrap();
+
+        assert_eq!(name.name, "Example TV 20261030-1656 (2026)");
+        assert_eq!(tags.date, "2026-10-30");
+        assert_eq!(
+            tags.description,
+            "The whole loop as it ran from 2026-10-30 16:56 CET, 56:54 long."
         );
     }
 

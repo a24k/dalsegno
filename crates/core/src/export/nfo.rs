@@ -4,7 +4,7 @@
 //! `info.json`, so the title, date and description travel in this file too. Its shape matches
 //! the one written for the operator's other downloads.
 
-use super::naming::JstTime;
+use super::naming::LocalTime;
 use std::fmt::Write as _;
 
 /// Seconds in a minute, for `runtime`.
@@ -21,8 +21,8 @@ pub struct NfoParts<'a> {
     pub description: &'a str,
     /// The `artist` tag.
     pub artist: &'a str,
-    /// The moment the name refers to, in Unix seconds.
-    pub named_at: i64,
+    /// The moment the name refers to.
+    pub named_at: LocalTime,
     /// The exported length, in seconds.
     pub duration: f64,
     /// The stream's video ID.
@@ -33,7 +33,7 @@ pub struct NfoParts<'a> {
 
 /// Renders the `.nfo`. Empty values are left out.
 pub fn render_nfo(parts: &NfoParts<'_>) -> String {
-    let time = JstTime::from_unix(parts.named_at);
+    let time = parts.named_at;
     let date = time.iso_date();
     let title = parts.title.trim();
     let elements = [
@@ -93,7 +93,7 @@ fn is_xml_char(c: char) -> bool {
 mod tests {
     use super::*;
 
-    /// 2026-11-21 00:30 JST, which is still 2026-11-20 in UTC.
+    /// 2026-11-21 00:30 nine hours ahead of UTC, where it is still 2026-11-20.
     const NAMED_AT: i64 = 1_795_188_600;
 
     fn parts() -> NfoParts<'static> {
@@ -101,7 +101,7 @@ mod tests {
             title: "Example TV 20261121-0030 追加分",
             description: "Only the part added to the loop, 43:05 long.",
             artist: "The Channel",
-            named_at: NAMED_AT,
+            named_at: LocalTime::from_unix(NAMED_AT, 9 * 3600),
             duration: 2_585.0,
             video_id: "AAAAAAAAAAA",
             sq_first: 12_345,
@@ -127,7 +127,7 @@ mod tests {
     }
 
     #[test]
-    fn the_date_is_the_jst_date() {
+    fn the_date_is_the_local_date() {
         let nfo = render_nfo(&parts());
 
         assert!(nfo.contains("<premiered>2026-11-21</premiered>"), "{nfo}");

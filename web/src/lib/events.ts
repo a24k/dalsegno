@@ -3,7 +3,8 @@
 // Events carry no history. The service opens each connection with a resync, and sends another
 // when this page fell behind, and on each the page refetches what it shows (onResync). A page
 // subscribes first and fetches on that call, so it misses nothing in between. The resync also
-// names the service's version (onVersion).
+// names the service's version (onVersion) and the time zone to show times in (onTimezone), and
+// comes again when that zone changes.
 
 import { API_BASE } from './api'
 
@@ -21,6 +22,7 @@ export interface Handlers {
   onEvent(topic: Topic, data: unknown): void
   onResync(): void
   onVersion(version: string): void
+  onTimezone(timezone: string): void
   onConnected(isConnected: boolean): void
 }
 
@@ -53,12 +55,13 @@ function parse(text: string): unknown {
   }
 }
 
-/** The version a resync names, or null when it names none. */
-function versionOf(data: unknown): string | null {
-  if (typeof data !== 'object' || data === null || !('version' in data)) {
+/** A text a resync carries, or null when it has none. */
+function textOf(data: unknown, key: 'version' | 'timezone'): string | null {
+  if (typeof data !== 'object' || data === null) {
     return null
   }
-  return typeof data.version === 'string' ? data.version : null
+  const value = (data as Record<string, unknown>)[key]
+  return typeof value === 'string' ? value : null
 }
 
 /** Connects and keeps reconnecting until the returned function is called. */
@@ -94,9 +97,14 @@ export function connect(handlers: Handlers, options: Options = {}): () => void {
       }
     }
     current.addEventListener(RESYNC, (event) => {
-      const version = versionOf(parse(event.data))
+      const data = parse(event.data)
+      const version = textOf(data, 'version')
       if (version !== null) {
         handlers.onVersion(version)
+      }
+      const timezone = textOf(data, 'timezone')
+      if (timezone !== null) {
+        handlers.onTimezone(timezone)
       }
       handlers.onResync()
     })

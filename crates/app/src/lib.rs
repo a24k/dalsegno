@@ -28,3 +28,4 @@ pub mod session;
 pub mod settings;
 pub mod summary;
 pub mod time;
+pub mod zone;

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ago, timeLeft } from '../../lib/format'
+  import { live } from '../../lib/live.svelte'
   import type { Change, Version } from '../../lib/types'
 
   let { versions, changes, now }: { versions: Version[]; changes: Change[]; now: number } = $props()
@@ -60,7 +61,9 @@
             <th scope="row"><a href="/changes/{change.id}">Change {change.id}</a></th>
             <td><span class="state" data-state={change.state}>{change.state}</span></td>
             <td>{ago(change.detected_at, now)}</td>
-            <td>{change.exported ? 'Exported' : timeLeft(change.dvr_deadline_at, now)}</td>
+            <td>
+              {change.exported ? 'Exported' : timeLeft(change.dvr_deadline_at, now, live.timezone)}
+            </td>
           </tr>
         {/each}
       </tbody>

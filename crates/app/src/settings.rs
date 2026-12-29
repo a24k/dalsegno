@@ -3,7 +3,9 @@
 
 use crate::config::parse_summary_time;
 use crate::fetch::{FetchLimits, SharedDatabase, lock};
+use crate::zone::parse_zone;
 use chrono::NaiveTime;
+use chrono_tz::Tz;
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
 use tokio::sync::watch;
@@ -12,10 +14,12 @@ use tokio::sync::watch;
 pub const CONCURRENCY: &str = "concurrency";
 /// Request starts per second.
 pub const REQUESTS_PER_SECOND: &str = "requests_per_second";
-/// When the daily summary goes out, in Japan time, or `off`.
+/// When the daily summary goes out, or `off`.
 pub const DAILY_SUMMARY: &str = "daily_summary";
+/// The time zone every time is shown in, as an IANA name.
+pub const TIMEZONE: &str = "timezone";
 /// The keys `PUT /settings` takes.
-pub const OPERATIONAL: [&str; 3] = [CONCURRENCY, REQUESTS_PER_SECOND, DAILY_SUMMARY];
+pub const OPERATIONAL: [&str; 4] = [CONCURRENCY, REQUESTS_PER_SECOND, DAILY_SUMMARY, TIMEZONE];
 /// Keys that only the file and environment set, as paths, addresses and secrets.
 pub const BOOTSTRAP: [&str; 9] = [
     "data",
@@ -60,6 +64,8 @@ pub struct Operational {
     pub limits: FetchLimits,
     /// When the daily summary goes out. None turns it off.
     pub daily_summary: Option<NaiveTime>,
+    /// The time zone of names, notifications, the daily summary and the screens.
+    pub timezone: Tz,
 }
 
 impl Operational {
@@ -67,6 +73,7 @@ impl Operational {
         match key {
             CONCURRENCY => json!(self.limits.concurrency),
             REQUESTS_PER_SECOND => json!(self.limits.requests_per_second),
+            TIMEZONE => json!(self.timezone.name()),
             _ => self
                 .daily_summary
                 .map_or(json!(OFF), |at| json!(at.format(TIME_FORMAT).to_string())),
@@ -96,6 +103,13 @@ impl Operational {
                 };
                 limits.validate().map_err(|_| invalid("out of range"))?;
                 Self { limits, ..self }
+            }
+            TIMEZONE => {
+                let timezone = value
+                    .as_str()
+                    .and_then(parse_zone)
+                    .ok_or(invalid("a time zone such as Asia/Tokyo"))?;
+                Self { timezone, ..self }
             }
             _ => {
                 let text = value
@@ -249,6 +263,7 @@ mod tests {
         Operational {
             limits: FetchLimits::default(),
             daily_summary: NaiveTime::from_hms_opt(9, 0, 0),
+            timezone: Tz::UTC,
         }
     }
 
@@ -318,6 +333,26 @@ mod tests {
     }
 
     #[test]
+    fn the_time_zone_is_changed_by_name_and_goes_back_to_its_default() {
+        let (_root, settings) = live();
+
+        let changed = settings
+            .update(&object(json!({ "timezone": "Asia/Tokyo" })))
+            .unwrap();
+        let view = settings.view();
+        let reset = settings
+            .update(&object(json!({ "timezone": null })))
+            .unwrap();
+
+        assert_eq!(changed.timezone, Tz::Asia__Tokyo);
+        assert_eq!(
+            view["timezone"],
+            json!({ "value": "Asia/Tokyo", "default": "UTC", "overridden": true })
+        );
+        assert_eq!(reset.timezone, Tz::UTC);
+    }
+
+    #[test]
     fn a_bootstrap_or_unknown_key_is_refused_and_nothing_changes() {
         let (_root, settings) = live();
         let before = settings.current();
@@ -344,6 +379,8 @@ mod tests {
             json!({ "requests_per_second": 0 }),
             json!({ "requests_per_second": "fast" }),
             json!({ "daily_summary": "25:00" }),
+            json!({ "timezone": "JST-9" }),
+            json!({ "timezone": 9 }),
         ] {
             let refused = settings.update(&object(change.clone()));
             assert!(

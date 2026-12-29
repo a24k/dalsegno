@@ -22,13 +22,15 @@ services:
       - ./config:/config:ro
       - /path/to/library:/library
     environment:
+      # The time zone of export names, notifications and the screens. UTC when unset.
+      TZ: Asia/Tokyo
       DALSEGNO_LIBRARY: /library
       # DALSEGNO_COOKIES: /config/cookies.txt
       # Use the webhook's internal address: a login proxy in front of it can lose messages.
       DALSEGNO_WEBHOOK: "${DALSEGNO_WEBHOOK:-}"
       DALSEGNO_WEBHOOK_FORMAT: mattermost
       DALSEGNO_PUBLIC_URL: "${DALSEGNO_PUBLIC_URL:-}"
-      # A summary of every stream once a day, at this time in Japan.
+      # A summary of every stream once a day, at this time in the zone above.
       # DALSEGNO_DAILY_SUMMARY: "09:00"
       # Exported files: octal mode, and uid:gid when they need another owner than `user` above.
       # DALSEGNO_LIBRARY_MODE: "640"
