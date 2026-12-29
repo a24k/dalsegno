@@ -72,7 +72,7 @@ Layout:
 
 Following and backfill are independent. `streams.follow_sq` always stays at the head, and
 everything behind it is a gap for backfill to fill, so a long backfill or one unfetchable
-fragment never delays following.
+fragment never delays following. Opening a gap queues its backfill at once.
 
 ```text
 start or resume:
@@ -102,6 +102,8 @@ good.
 ## Backfill, gaps and range fetches
 
 - Backfill consumes `gaps` oldest-first, as a `net-low` job with a persisted checkpoint.
+- What a backfill could not fetch stays an open gap, and the scheduler queues another backfill an
+  hour after the last one was queued.
 - A pause or outage is one gap record. On resume, it is filled while still in the DVR.
   What has expired is marked `lost`.
 - `ensure-range` is the one job that fetches a range of any track. It creates the retention

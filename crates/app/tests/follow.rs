@@ -4,6 +4,9 @@ mod common;
 
 use common::*;
 use dalsegno_app::follow::{FollowEnd, FollowPolicy, follow};
+use dalsegno_app::lifecycle::{BACKFILL, StreamTarget};
+use dalsegno_app::time::now_ms;
+use dalsegno_store::jobs::JobClass;
 use dalsegno_store::streams::StreamState;
 use tokio::sync::watch;
 
@@ -61,6 +64,12 @@ fn gaps(harness: &Harness) -> Vec<(u64, u64)> {
     database.unfilled_gaps(harness.stream_id, ITAG).unwrap()
 }
 
+fn queued_jobs(harness: &Harness) -> Vec<String> {
+    let database = harness.database.lock().unwrap();
+    let jobs = database.list_jobs(10, 0).unwrap();
+    jobs.into_iter().map(|row| row.job.kind).collect()
+}
+
 async fn until(what: impl Fn() -> bool) {
     let start = Instant::now();
     while !what() {
@@ -103,7 +112,7 @@ async fn the_first_stored_fragment_ends_backfilling() {
 }
 
 #[tokio::test]
-async fn a_restart_records_what_it_missed_as_a_gap() {
+async fn a_restart_queues_a_backfill_of_what_it_missed() {
     let harness = Harness::new(IpPolicy::V4Only).await;
     harness
         .database
@@ -121,6 +130,33 @@ async fn a_restart_records_what_it_missed_as_a_gap() {
 
     running.await.unwrap().unwrap();
     assert_eq!(gaps(&harness), [(90, 99)]);
+    assert_eq!(queued_jobs(&harness), [BACKFILL]);
+}
+
+#[tokio::test]
+async fn a_recent_backfill_does_not_delay_the_next_gap() {
+    let harness = Harness::new(IpPolicy::V4Only).await;
+    {
+        let database = harness.database.lock().unwrap();
+        database.set_follow_sq(harness.stream_id, 90).unwrap();
+        let row = database.stream(harness.stream_id).unwrap().unwrap();
+        let backfill = StreamTarget::backfill(&row).unwrap();
+        database.enqueue_job_once(&backfill, now_ms()).unwrap();
+        let job = database.claim_job(JobClass::NetLow, now_ms()).unwrap();
+        database
+            .finish_job(job.unwrap().id, Ok(()), now_ms())
+            .unwrap();
+    }
+    serve_head(&harness, HEAD).await;
+    serve_fragment(&harness.server, 100).await;
+    let (stop, stopped) = watch::channel(false);
+    let running = tokio::spawn(follow(fetcher(&harness), policy(), stopped));
+
+    until(|| follow_sq(&harness) == Some(101)).await;
+    stop.send(true).unwrap();
+
+    running.await.unwrap().unwrap();
+    assert_eq!(queued_jobs(&harness), [BACKFILL, BACKFILL]);
 }
 
 #[tokio::test]
@@ -142,6 +178,7 @@ async fn a_restart_at_the_head_records_nothing() {
 
     running.await.unwrap().unwrap();
     assert_eq!(gaps(&harness), []);
+    assert!(queued_jobs(&harness).is_empty());
 }
 
 #[tokio::test]
@@ -166,6 +203,7 @@ async fn falling_far_behind_records_a_gap_and_jumps_to_the_head() {
 
     running.await.unwrap().unwrap();
     assert_eq!(gaps(&harness), [(100, 499)]);
+    assert_eq!(queued_jobs(&harness), [BACKFILL]);
 }
 
 #[tokio::test]
