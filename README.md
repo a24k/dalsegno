@@ -82,8 +82,8 @@ the environment or the command line only.
 | `DALSEGNO_REQUESTS_PER_SECOND`, `DALSEGNO_CONCURRENCY` | `4`, `4` | The one request budget shared by every stream and job. |
 
 Notifications cover a change, an error and the recovery from it, a hole that can no longer be
-filled, a DVR deadline 24 hours ahead, and each start of the service. Without a webhook they
-wait in the database.
+filled, a DVR deadline 24 hours ahead, a failed sweep, and each start of the service. Without a
+webhook they wait in the database.
 
 ## Command line
 

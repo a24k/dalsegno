@@ -13,7 +13,9 @@ use dalsegno_store::database::Database;
 use dalsegno_store::fragments::{FragmentRow, HeadSample};
 use dalsegno_store::programs::NewProgram;
 use dalsegno_store::retention::{HoldOwner, NewHold};
+use dalsegno_store::samples::{SweepRecord, TrackSample};
 use dalsegno_store::streams::NewStream;
+use dalsegno_store::usage::Amount;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -33,6 +35,10 @@ const ADDED_SECONDS: f64 = 30.0;
 /// Black and silence together, where a person would cut.
 const QUIET: [(f64, f64); 3] = [(298.0, 301.0), (418.0, 421.0), (1_105.0, 1_108.0)];
 const DAY_MS: i64 = 86_400_000;
+/// Days of samples before today, one for each daily sweep.
+const SAMPLED_DAYS: u64 = 45;
+const MIB: u64 = 1024 * 1024;
+const GIB: u64 = 1024 * MIB;
 
 fn now_ms() -> anyhow::Result<i64> {
     Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64)
@@ -153,7 +159,7 @@ fn record_change(database: &Database, now: i64) -> anyhow::Result<(i64, i64)> {
         video_itag: Some(VIDEO_ITAG),
         audio_itag: AUDIO_ITAG,
         fragment_len: FRAGMENT_SECONDS,
-        registered_at: now - DAY_MS,
+        registered_at: now - (SAMPLED_DAYS as i64 + 1) * DAY_MS,
     })?;
     let program = database.insert_program(&NewProgram {
         short_name: "Example TV".to_string(),
@@ -221,6 +227,40 @@ fn record_change(database: &Database, now: i64) -> anyhow::Result<(i64, i64)> {
     Ok((stream, change))
 }
 
+fn amount(bytes: u64) -> Amount {
+    Amount {
+        fragments: bytes / MIB,
+        bytes,
+    }
+}
+
+/// Records a sweep a day as weeks of recording would leave them: audio grows to its 14 days, a
+/// version's video joins every ten days, and a change holds video for a while.
+fn record_sweeps(database: &mut Database, stream: i64, now: i64) -> anyhow::Result<()> {
+    for day in 0..SAMPLED_DAYS {
+        let version = (1 + day / 10) * 2 * GIB;
+        let change = if (18..26).contains(&day) { 5 * GIB } else { 0 };
+        let audio = day.min(14) * 1_200 * MIB;
+        let track = |itag, version_only, held, unheld| TrackSample {
+            itag,
+            held: amount(held),
+            version_only: amount(version_only),
+            unheld: amount(unheld),
+        };
+        let samples = [
+            (stream, track(VIDEO_ITAG, version, version + change, 0)),
+            (stream, track(AUDIO_ITAG, 0, 0, audio)),
+        ];
+        let sweep = SweepRecord {
+            at: now - (SAMPLED_DAYS - day) as i64 * DAY_MS,
+            removed: amount(if day < 14 { 0 } else { 1_200 * MIB }),
+            free: Some(120 * GIB - version - change - audio),
+        };
+        database.record_sweep(&sweep, &samples)?;
+    }
+    Ok(())
+}
+
 fn main() -> anyhow::Result<()> {
     let data: PathBuf = std::env::args_os()
         .nth(1)
@@ -228,10 +268,11 @@ fn main() -> anyhow::Result<()> {
         .into();
     let library = Library::open(&data)?;
     let shared = library.database();
-    let database = lock(&shared)?;
+    let mut database = lock(&shared)?;
     let now = now_ms()?;
     let (stream, change) = record_change(&database, now)?;
     store_fragments(&data, &database, stream, change, now)?;
+    record_sweeps(&mut database, stream, now)?;
     Ok(())
 }
 

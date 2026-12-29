@@ -15,6 +15,7 @@ pub mod family;
 pub mod features;
 pub mod fetch;
 pub mod follow;
+pub mod history;
 pub mod lifecycle;
 pub mod monitor;
 pub mod new_regions;

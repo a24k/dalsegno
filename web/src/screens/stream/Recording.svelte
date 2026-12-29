@@ -61,7 +61,9 @@
           <td>
             {#if track.first && track.last}
               {#if track.first.at !== null && track.last.at !== null}
-                <div>{moment(track.first.at, live.timezone)} to {moment(track.last.at, live.timezone)}</div>
+                <div>
+                  {moment(track.first.at, live.timezone)} to {moment(track.last.at, live.timezone)}
+                </div>
               {/if}
               <div class="muted">Stream time {streamRange(track.first, track.last)}</div>
             {:else}

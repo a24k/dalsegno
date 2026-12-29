@@ -13,6 +13,7 @@ use dalsegno_app::acquisition::video_id_of;
 use dalsegno_app::catalog::{check_program, has_control};
 use dalsegno_app::error::AcquireError;
 use dalsegno_app::export::{DEFAULT_SUFFIX, DEFAULT_TEMPLATE, NewProgram};
+use dalsegno_app::history::storage_history;
 use dalsegno_app::storage::storage_of;
 use dalsegno_store::database::Database;
 use dalsegno_store::programs::ProgramRow;
@@ -146,6 +147,20 @@ pub(crate) async fn stream_storage(
     with_database(&state.database, move |database| {
         let storage = storage_of(database, id, now_ms())?;
         Ok(ok(json!(storage)))
+    })
+    .await
+}
+
+/// Lists what each sweep since the stream was registered left of it, newest first.
+pub(crate) async fn stream_storage_samples(
+    State(state): State<ApiState>,
+    Path(id): Path<i64>,
+    Query(paging): Query<Paging>,
+) -> Result<Json<Envelope>, ApiError> {
+    with_database(&state.database, move |database| {
+        let (total, samples) = storage_history(database, id, paging.limit(), paging.offset())?;
+        let items = samples.iter().map(|sample| json!(sample)).collect();
+        Ok(paging.envelope(total, items))
     })
     .await
 }
@@ -369,6 +384,8 @@ mod tests {
     use dalsegno_app::fetch::lock;
     use dalsegno_store::changes::NewVersion;
     use dalsegno_store::fragments::FragmentRow;
+    use dalsegno_store::samples::{SweepRecord, TrackSample};
+    use dalsegno_store::usage::Amount;
     use serde_json::{Value, json};
 
     fn program_body() -> Value {
@@ -399,6 +416,51 @@ mod tests {
 
         assert_eq!(before["data"]["program_id"], Value::Null);
         assert_eq!(after["data"]["program_id"], program);
+    }
+
+    #[tokio::test]
+    async fn a_stream_lists_what_each_sweep_left() {
+        let fixture = fixture();
+        let bytes = |bytes| Amount {
+            fragments: 1,
+            bytes,
+        };
+        let sweep = |at, free| SweepRecord {
+            at,
+            removed: bytes(7),
+            free,
+        };
+        let track = TrackSample {
+            itag: 140,
+            held: bytes(30),
+            version_only: bytes(20),
+            unheld: bytes(5),
+        };
+        {
+            let mut database = lock(&fixture.state.database).unwrap();
+            let now = now_ms();
+            database
+                .record_sweep(&sweep(now, Some(900)), &[(fixture.stream, track)])
+                .unwrap();
+            database.record_sweep(&sweep(now + 1, None), &[]).unwrap();
+        }
+
+        let uri = format!("/api/v1/streams/{}/storage/samples", fixture.stream);
+        let (status, body) = get_json(&fixture, &uri).await;
+        let (_, second) = get_json(&fixture, &format!("{uri}?limit=1&page=2")).await;
+        let (missing, _) = get_json(&fixture, "/api/v1/streams/99/storage/samples").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["meta"]["total"], 2);
+        assert_eq!(body["data"][0]["free"], Value::Null);
+        assert_eq!(body["data"][0]["tracks"], json!([]));
+        let first = &second["data"][0];
+        assert_eq!(
+            (&first["free"], &first["removed"]["bytes"]),
+            (&json!(900), &json!(7))
+        );
+        assert_eq!(first["tracks"][0]["version_only"]["bytes"], 20);
+        assert_eq!(missing, StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

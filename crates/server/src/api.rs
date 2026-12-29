@@ -5,7 +5,7 @@
 
 use crate::catalog::{
     add_stream, create_program, link_stream, list_program_changes, list_programs, list_versions,
-    patch_stream, program_detail, put_program, stream_storage,
+    patch_stream, program_detail, put_program, stream_storage, stream_storage_samples,
 };
 use crate::changes::{
     change_detail, change_diff, clip_detail, create_clip, dismiss_change, patch_clip,
@@ -617,6 +617,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/streams", get(list_streams).post(add_stream))
         .route("/streams/{id}", get(stream_detail).patch(patch_stream))
         .route("/streams/{id}/storage", get(stream_storage))
+        .route("/streams/{id}/storage/samples", get(stream_storage_samples))
         .route("/streams/{id}/link", post(link_stream))
         .route("/streams/{id}/start", post(start_stream))
         .route("/streams/{id}/stop", post(stop_stream))

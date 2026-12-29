@@ -24,6 +24,7 @@
 | List streams | `GET /streams` | `dalsegno status` |
 | Stream detail, edit | `GET`, `PATCH /streams/{id}` | `dalsegno set --stream` |
 | Disk usage | `GET /streams/{id}/storage` | `dalsegno status` |
+| Disk usage over time | `GET /streams/{id}/storage/samples` | n/a |
 | Start, stop | `POST /streams/{id}/start`, `/stop` | `dalsegno start`, `stop` |
 | Link to program | `POST /streams/{id}/link` | `dalsegno link <id> <program>` |
 | List, create programs | `GET`, `POST /programs` | `dalsegno programs`, `program` |
@@ -55,6 +56,12 @@ fragment: `held` by a live hold (D-11, D-12), `recent` by nothing but the 14 day
 `removable` by nothing, so that the next sweep may remove it. The sizes are added up from the
 `fragments` rows, so the call reads no files, but it reads every row of the stream, so live
 updates leave it out and the Web UI asks once a minute.
+
+`GET /streams/{id}/storage/samples` pages what each sweep since the stream was registered left of
+it, newest first. Each has when the sweep ran (`at`), what it `removed` of all streams (`fragments`
+and `bytes`), the bytes `free` on the data volume after it (null if they could not be read), and
+the `tracks` that had fragments: `held` by a live hold, the part of that which holds of versions
+alone keep (`version_only`), and `unheld`, which a later sweep may remove.
 
 SSE events are `job.progress`, `stream.state`, `change.updated` (D-33). Each one's `data` is
 the object the jobs, streams or changes list returns for that ID, sent when it is new or
@@ -269,14 +276,15 @@ or a clip names it, as "Change 7 confirmed" or "Clip 5 exported", so it reads wi
 Deadlines are shown in the service's time zone (D-36) with the hours left. The `slack` format marks this up in
 mrkdwn and `ntfy` gets plain text. `mattermost` sends a short message saying it is from
 dalsegno and which stream it is about, and an attachment with what happened as its title
-(linked to the screen), the details, and the version; its colour is red for a lost gap or a
-stream error, amber for a change, a deadline, an end or a summary with losses or failures, and
+(linked to the screen), the details, and the version; its colour is red for a lost gap, a failed
+sweep or a stream error, amber for a change, a deadline, an end or a summary with losses or failures, and
 green otherwise, as for a dismissed change. A change first seen as audio that matches nothing
 has no length yet, and says so instead of a number. An export posts when it ends: where the
 clip went, or that it waits in the work area, or why it failed (red), linked to the clip's
-export screen. When `daily_summary` is set, a summary goes
+export screen. A sweep that fails posts at once with why, linked to the jobs. When `daily_summary` is set, a summary goes
 out once a day at that time in the same zone, or at start when the service starts later that day, with a line per stream that has not ended (state,
-period, fragments to fill and lost) and the jobs that failed since the last one. An
+period, fragments to fill and lost, and what the last sweep left on disk), what that sweep removed
+and the space it left free on the data volume, and the jobs that failed since the last one. An
 illustrative example, which is not a test oracle:
 
 ```text
@@ -314,6 +322,9 @@ Notification links use these routes, built from a configured public base URL.
   frame under the pointer from the edge's thumbnail sprite. A candidate's `Use` also moves the
   playhead there.
   Start snaps to keyframes; numeric entry is available; full keyboard operation.
+- **Disk use over time.** On a stream's page, what each sweep left, stacked by what keeps it, and
+  the free space below on its own scale. The pointer or the arrow keys choose a sweep, whose
+  figures stand above the chart, and a table lists them all.
 - **DVR clock.** Shows remaining time wherever export is possible (D-23).
 - **Preview.** H.264 clips of the boundary neighbourhood, so Safari can play them.
 - **Look.** One plain stylesheet, `web/src/app.css`, holds the design tokens (colour, spacing,

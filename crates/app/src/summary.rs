@@ -23,28 +23,50 @@ fn due(at: NaiveTime, zone: Tz, last: Option<i64>, now: i64) -> Option<(String, 
     is_due.then(|| (today.to_string(), last.unwrap_or(now - DAY_MS)))
 }
 
-/// What every stream that has not ended looks like now, and the jobs that failed since.
+/// What a stream had on disk after the last sweep since it was registered, in bytes.
+fn stored(database: &Database, stream_id: i64) -> Result<Option<u64>, StoreError> {
+    let sample = database.stream_samples(stream_id, 1, 0)?.into_iter().next();
+    Ok(sample.map(|sample| {
+        sample
+            .tracks
+            .iter()
+            .map(|track| track.held.bytes + track.unheld.bytes)
+            .sum()
+    }))
+}
+
+/// What every stream that has not ended looks like now, what the last sweep did, and the jobs
+/// that failed since.
 fn snapshot(database: &Database, since: i64) -> Result<Value, StoreError> {
     let streams: Vec<Value> = database
         .list_streams(u32::MAX, 0)?
         .into_iter()
         .filter(|stream| stream.state != StreamState::Ended)
         .map(|stream| {
-            json!({
+            Ok(json!({
                 "stream": stream.title,
                 "state": stream.state.as_str(),
                 "period": stream.period,
                 "open": stream.open_fragments,
                 "lost": stream.lost_fragments,
-            })
+                "stored": stored(database, stream.id)?,
+            }))
         })
-        .collect();
+        .collect::<Result<_, StoreError>>()?;
+    let sweep = database.latest_sweep()?.map(|sweep| {
+        json!({
+            "at": sweep.at,
+            "fragments": sweep.removed.fragments,
+            "bytes": sweep.removed.bytes,
+            "free": sweep.free,
+        })
+    });
     let failed: Vec<Value> = database
         .failed_jobs_since(since)?
         .into_iter()
         .map(|(kind, count)| json!({ "kind": kind, "count": count }))
         .collect();
-    Ok(json!({ "since": since, "streams": streams, "failed": failed }))
+    Ok(json!({ "since": since, "streams": streams, "sweep": sweep, "failed": failed }))
 }
 
 /// Queues the summary if one is due at `at` each day in `zone`, and returns whether it did.
@@ -70,7 +92,9 @@ mod tests {
     use chrono_tz::America::New_York;
     use chrono_tz::Asia::Tokyo;
     use dalsegno_store::jobs::{JobClass, NewJob};
+    use dalsegno_store::samples::{SweepRecord, TrackSample};
     use dalsegno_store::streams::NewStream;
+    use dalsegno_store::usage::Amount;
 
     /// 11/04 09:00 in Japan.
     const NINE: i64 = 1_793_750_400_000;
@@ -175,7 +199,23 @@ mod tests {
 
     #[test]
     fn the_summary_holds_each_stream_and_the_failures_since() {
-        let database = with_stream(StreamState::Recording);
+        let mut database = with_stream(StreamState::Recording);
+        let amount = |fragments| Amount {
+            fragments,
+            bytes: fragments * 100,
+        };
+        let sweep = SweepRecord {
+            at: NINE - 1,
+            removed: amount(2),
+            free: None,
+        };
+        let track = TrackSample {
+            itag: 140,
+            held: amount(4),
+            version_only: amount(3),
+            unheld: amount(1),
+        };
+        database.record_sweep(&sweep, &[(1, track)]).unwrap();
         let job = NewJob {
             kind: "backfill".to_string(),
             class: JobClass::Cpu,
@@ -199,9 +239,14 @@ mod tests {
                 "period": null,
                 "open": 0,
                 "lost": 0,
+                "stored": 500,
             }])
         );
         assert_eq!(body["failed"], json!([{ "kind": "backfill", "count": 1 }]));
+        assert_eq!(
+            body["sweep"],
+            json!({ "at": NINE - 1, "fragments": 2, "bytes": 200, "free": null })
+        );
         assert_eq!(body["since"], NINE - DAY_MS);
     }
 

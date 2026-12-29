@@ -52,6 +52,26 @@ export interface StreamStorage {
   tracks: TrackStorage[]
 }
 
+/** What a sweep left of one track. `held` and `unheld` add up to all of it. */
+export interface TrackHistory {
+  itag: number
+  held: Stored
+  /** The part of `held` that only versions keep. */
+  version_only: Stored
+  /** Under no hold, so a later sweep may remove it. */
+  unheld: Stored
+}
+
+/** One item of `GET /streams/{id}/storage/samples`: a sweep, and what it left of the stream. */
+export interface StorageSample {
+  at: number
+  /** Bytes free on the data volume after the sweep. */
+  free: number | null
+  /** What the sweep removed, of every stream. */
+  removed: Stored
+  tracks: TrackHistory[]
+}
+
 /** A program, the thing a stream loops through. */
 export interface Program {
   id: number

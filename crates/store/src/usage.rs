@@ -35,6 +35,8 @@ pub struct TrackUsage {
     pub sq_last: u64,
     /// Kept by a live hold, whatever its age.
     pub held: Amount,
+    /// The part of `held` that only holds of versions keep.
+    pub version_only: Amount,
     /// Kept only by the base retention of audio.
     pub recent: Amount,
     /// Kept by nothing, so the next sweep may remove it.
@@ -57,6 +59,14 @@ impl Sub for Amount {
 struct RangeUsage {
     recent: Amount,
     past: Amount,
+}
+
+/// Which holds to look at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HoldKinds {
+    All,
+    /// Those of changes and clips.
+    NotVersions,
 }
 
 /// Joins ranges that overlap or touch, given in order of their start.
@@ -95,16 +105,22 @@ impl Database {
             let track = (stream_id, itag);
             let all = self.range_usage(track, (0, i64::MAX), audio_cutoff)?;
             let mut held = RangeUsage::default();
-            for range in merged(self.live_hold_ranges(track, now)?) {
+            for range in merged(self.live_hold_ranges(track, HoldKinds::All, now)?) {
                 let part = self.range_usage(track, range, audio_cutoff)?;
                 held.recent = held.recent + part.recent;
                 held.past = held.past + part.past;
+            }
+            let mut held_otherwise = Amount::default();
+            for range in merged(self.live_hold_ranges(track, HoldKinds::NotVersions, now)?) {
+                let part = self.range_usage(track, range, audio_cutoff)?;
+                held_otherwise = held_otherwise + part.recent + part.past;
             }
             tracks.push(TrackUsage {
                 itag,
                 sq_first,
                 sq_last,
                 held: held.recent + held.past,
+                version_only: held.recent + held.past - held_otherwise,
                 recent: all.recent - held.recent,
                 removable: all.past - held.past,
             });
@@ -117,17 +133,20 @@ impl Database {
     fn live_hold_ranges(
         &self,
         (stream_id, itag): (i64, u32),
+        kinds: HoldKinds,
         now: i64,
     ) -> Result<Vec<(i64, i64)>, StoreError> {
         let mut statement = self.connection.prepare_cached(
             "SELECT sq_first, sq_last FROM retention_holds \
              WHERE stream_id = ?1 AND itag = ?2 AND (expires_at IS NULL OR expires_at > ?3) \
+             AND (?4 OR version_id IS NULL) \
              ORDER BY sq_first",
         )?;
         let ranges = statement
-            .query_map(params![stream_id, itag, now], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })?
+            .query_map(
+                params![stream_id, itag, now, kinds == HoldKinds::All],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?
             .collect::<Result<_, _>>()?;
         Ok(ranges)
     }
@@ -236,6 +255,7 @@ mod tests {
                     sq_first: 1,
                     sq_last: 5,
                     held: amount(3),
+                    version_only: amount(0),
                     recent: amount(1),
                     removable: amount(1),
                 },
@@ -244,6 +264,7 @@ mod tests {
                     sq_first: 2,
                     sq_last: 4,
                     held: amount(1),
+                    version_only: amount(0),
                     recent: amount(0),
                     removable: amount(2),
                 },
@@ -254,6 +275,39 @@ mod tests {
             .unwrap()
             .len();
         assert_eq!(sweepable, 3);
+    }
+
+    #[test]
+    fn what_only_versions_hold_leaves_out_what_a_change_holds_too() {
+        let database = Database::open_in_memory().unwrap();
+        let id = stream(&database);
+        for sq in 1..=5 {
+            put(&database, id, 248, sq, NOW);
+        }
+        hold(&database, id, 248, 3, 4);
+        database
+            .connection()
+            .execute_batch(
+                "INSERT INTO versions (id, program_id, stream_id, period_audio, anchor_time, \
+                 anchor_at, first_seen_at, on_air_from_time) VALUES (1, 1, 1, 9, 0, 0, 0, 0);",
+            )
+            .unwrap();
+        database
+            .insert_hold(&NewHold {
+                stream_id: id,
+                itag: 248,
+                sq_first: 1,
+                sq_last: 3,
+                owner: HoldOwner::Version(1),
+            })
+            .unwrap();
+
+        let usage = database.stream_usage(id, CUTOFF, NOW).unwrap();
+
+        assert_eq!(
+            (usage[0].held, usage[0].version_only, usage[0].removable),
+            (amount(4), amount(2), amount(1))
+        );
     }
 
     #[test]

@@ -32,6 +32,8 @@ pub struct SweepReport {
     pub temporary: u64,
     /// Rows whose file was missing.
     pub repaired: u64,
+    /// Size of every file removed, in bytes.
+    pub bytes: u64,
 }
 
 /// Removes what retention allows, then repairs differences between files and rows.
@@ -65,6 +67,7 @@ fn remove_expired(
             store.remove(item.stream_id, item.itag, item.sq)?;
             database.delete_swept(&item)?;
             report.expired += 1;
+            report.bytes += item.size;
         }
     }
 }
@@ -98,8 +101,14 @@ fn reconcile(
             continue;
         }
         match std::fs::remove_file(&file.path) {
-            Ok(()) if file.key.is_some() => report.orphans += 1,
-            Ok(()) => report.temporary += 1,
+            Ok(()) => {
+                report.bytes += file.size;
+                if file.key.is_some() {
+                    report.orphans += 1;
+                } else {
+                    report.temporary += 1;
+                }
+            }
             Err(error) if error.kind() == ErrorKind::NotFound => {}
             Err(error) => return Err(error.into()),
         }
