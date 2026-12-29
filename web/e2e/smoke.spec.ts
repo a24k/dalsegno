@@ -28,6 +28,24 @@ test('reaches the navigation from the keyboard', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'dalsegno' })).toBeFocused()
 })
 
+// A missing file would answer with the page itself, so the type tells whether it is there.
+test('serves the icons the page names', async ({ page, request }) => {
+  await page.goto('/')
+  const links = await page
+    .locator('link[rel="icon"], link[rel="apple-touch-icon"], link[rel="manifest"]')
+    .evaluateAll((elements) => elements.map((element) => element.getAttribute('href') ?? ''))
+  expect(links).toHaveLength(4)
+  const manifest = (await (await request.get('/manifest.webmanifest')).json()) as {
+    icons: { src: string }[]
+  }
+
+  for (const path of [...links, ...manifest.icons.map((icon) => icon.src)]) {
+    const response = await request.get(path)
+    expect(response.ok(), path).toBe(true)
+    expect(response.headers()['content-type'], path).toMatch(/^(image\/|application\/manifest)/)
+  }
+})
+
 test('connects for live updates', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('status')).toHaveText('Live updates on')
