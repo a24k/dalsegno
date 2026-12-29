@@ -97,12 +97,12 @@ pub async fn backfill<R: Resolver>(
     Ok(report)
 }
 
-/// Records what is neither stored nor in a known gap as open gaps.
+/// Records what is neither stored nor in a known gap as open gaps, and tells if there was any.
 pub(crate) fn record_missing<R>(
     fetcher: &Fetcher<R>,
     first: u64,
     last: u64,
-) -> Result<(), AcquireError> {
+) -> Result<bool, AcquireError> {
     let ledger = &fetcher.ledger;
     let database = lock(&ledger.database)?;
     let stored: BTreeSet<u64> = database
@@ -114,7 +114,8 @@ pub(crate) fn record_missing<R>(
     let missing = (first..=last)
         .filter(|sq| !stored.contains(sq))
         .filter(|sq| !known.iter().any(|gap| (gap.0..=gap.1).contains(sq)));
-    for (gap_first, gap_last) in ranges(missing) {
+    let opened = ranges(missing);
+    for &(gap_first, gap_last) in &opened {
         database.add_gap(ledger.stream_id, ledger.itag, gap_first, gap_last)?;
         tracing::info!(
             stream = ledger.stream_id,
@@ -124,7 +125,7 @@ pub(crate) fn record_missing<R>(
             "gap opened"
         );
     }
-    Ok(())
+    Ok(!opened.is_empty())
 }
 
 /// Records fragments that left the DVR as a lost gap, with its notification (D-25).

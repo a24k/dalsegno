@@ -6,7 +6,9 @@
 use crate::backfill::record_missing;
 use crate::error::AcquireError;
 use crate::fetch::{FetchRange, Fetcher, fetch_range, lock};
+use crate::lifecycle::StreamTarget;
 use crate::probe::read_head;
+use crate::time::now_ms;
 use dalsegno_io::ytdlp::Resolver;
 use std::sync::Arc;
 use std::time::Duration;
@@ -93,6 +95,19 @@ pub async fn follow<R: Resolver>(
     Ok(FollowEnd::Stopped)
 }
 
+/// Records what following skips as a gap, and queues its backfill at once. The hourly one is for
+/// what an earlier backfill could not fetch, and would leave a new gap waiting for up to an hour.
+fn leave_to_backfill<R>(fetcher: &Fetcher<R>, first: u64, last: u64) -> Result<(), AcquireError> {
+    if !record_missing(fetcher, first, last)? {
+        return Ok(());
+    }
+    let database = lock(&fetcher.ledger.database)?;
+    if let Some(row) = database.stream(fetcher.ledger.stream_id)? {
+        database.enqueue_job_once(&StreamTarget::backfill(&row)?, now_ms())?;
+    }
+    Ok(())
+}
+
 /// Finds where to start. What was missed since the last run becomes a gap.
 async fn start_at_head<R: Resolver>(fetcher: &Fetcher<R>) -> Result<u64, AcquireError> {
     let lease = fetcher.session.lease().await?;
@@ -101,7 +116,7 @@ async fn start_at_head<R: Resolver>(fetcher: &Fetcher<R>) -> Result<u64, Acquire
     let stored = lock(&ledger.database)?.follow_sq(ledger.stream_id)?;
     let next = match stored {
         Some(sq) if sq < head => {
-            record_missing(fetcher, sq, head - 1)?;
+            leave_to_backfill(fetcher, sq, head - 1)?;
             head
         }
         Some(sq) => sq,
@@ -143,7 +158,7 @@ async fn jump_if_behind<R: Resolver>(
     if head.saturating_sub(next) <= policy.max_behind {
         return Ok(next);
     }
-    record_missing(fetcher, next, head - 1)?;
+    leave_to_backfill(fetcher, next, head - 1)?;
     let ledger = &fetcher.ledger;
     lock(&ledger.database)?.set_follow_sq(ledger.stream_id, head)?;
     Ok(head)
