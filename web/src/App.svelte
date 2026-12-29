@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Logo from './lib/Logo.svelte'
   import Placeholder from './lib/Placeholder.svelte'
   import Change from './screens/Change.svelte'
   import ClipEditor from './screens/ClipEditor.svelte'
@@ -50,7 +51,7 @@
 <a class="skip" href="#main">Skip to content</a>
 <header>
   <div class="identity">
-    <a class="brand" href="/">dalsegno</a>
+    <a class="brand" href="/"><Logo /></a>
     {#if live.version}<span class="version">{live.version}</span>{/if}
   </div>
   <nav aria-label="Main">

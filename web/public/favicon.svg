@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-108 -108 216 216" role="img" aria-label="dalsegno">
+  <!-- The sign for small sizes: heavier, with the dots further out. -->
+  <style>
+    .ink {
+      fill: #1b1d21;
+      stroke: #1b1d21;
+    }
+    .slash {
+      stroke: #1f5fbf;
+    }
+    @media (prefers-color-scheme: dark) {
+      .ink {
+        fill: #e8eaed;
+        stroke: #e8eaed;
+      }
+      .slash {
+        stroke: #7fb0ff;
+      }
+    }
+  </style>
+  <g class="ink">
+    <path fill="none" stroke-width="32" d="M31.1 -75.1A44 44 0 1 0 0 0A44 44 0 1 1 -31.1 75.1" />
+    <circle cx="-87" cy="22" r="19" stroke="none" />
+    <circle cx="87" cy="-22" r="19" stroke="none" />
+  </g>
+  <path class="slash" fill="none" stroke-width="25" d="M-64.4 64.4L64.4 -64.4" />
+</svg>

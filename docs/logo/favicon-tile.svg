@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-128 -128 256 256" role="img" aria-label="dalsegno">
+  <rect x="-128" y="-128" width="256" height="256" rx="48" fill="#0f1113" />
+  <g fill="#ffffff" stroke="#ffffff">
+    <path fill="none" stroke-width="32" d="M31.1 -75.1A44 44 0 1 0 0 0A44 44 0 1 1 -31.1 75.1" />
+    <circle cx="-87" cy="22" r="19" stroke="none" />
+    <circle cx="87" cy="-22" r="19" stroke="none" />
+  </g>
+  <path stroke="#7fb0ff" fill="none" stroke-width="25" d="M-64.4 64.4L64.4 -64.4" />
+</svg>

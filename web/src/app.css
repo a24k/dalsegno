@@ -128,10 +128,15 @@ header {
 }
 
 .brand {
-  font-weight: 700;
-  font-size: var(--text-lg);
   color: var(--fg);
-  text-decoration: none;
+}
+
+/* The s and the g hang below the line that the letters share with the version beside them. */
+.logo {
+  --logo-height: 2.5rem;
+
+  height: var(--logo-height);
+  vertical-align: calc(var(--logo-height) * -86 / 243);
 }
 
 .identity {

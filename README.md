@@ -1,4 +1,9 @@
-# dalsegno
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/logo-dark.svg" />
+    <img src="docs/logo/logo.svg" alt="dalsegno" height="88" />
+  </picture>
+</h1>
 
 A self-hosted service that watches YouTube 24-hour streams which replay a fixed playlist (loop
 streams), notices when the loop changes, and exports the new full cycle or only the added
@@ -72,6 +77,7 @@ machine-readable output.
 - [Roadmap](docs/roadmap.md): milestones and their exit criteria.
 - [Decisions](docs/decisions.md): where the design departs from the brief, and why.
 - [Design](docs/design/): architecture, acquisition, analysis, data model, export and API.
+- [Logo](docs/logo/README.md): how the mark is drawn, and which file goes where.
 - [Reference](docs/reference/): measured facts and the verification of each milestone.
 
 ## Development
