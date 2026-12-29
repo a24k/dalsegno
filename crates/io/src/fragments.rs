@@ -132,6 +132,8 @@ pub struct StoredFile {
     pub key: Option<(i64, u32, u64)>,
     /// Whether the name is a temporary one.
     pub is_temporary: bool,
+    /// Its size, in bytes.
+    pub size: u64,
     /// Last change.
     pub modified: SystemTime,
 }
@@ -150,6 +152,7 @@ impl StoredFile {
         };
         Ok(Some(Self {
             is_temporary: path.extension().is_some_and(|extension| extension == "tmp"),
+            size: metadata.len(),
             modified: metadata.modified()?,
             key,
             path,

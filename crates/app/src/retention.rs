@@ -11,6 +11,12 @@ use std::time::{Duration, SystemTime};
 
 const DAY_MS: i64 = 24 * 3600 * 1000;
 const AUDIO_RETENTION_DAYS: i64 = 14;
+
+/// Audio fetched before this moment is past base retention at `now`.
+pub(crate) fn audio_cutoff(now: i64) -> i64 {
+    now - AUDIO_RETENTION_DAYS * DAY_MS
+}
+
 const SWEEP_BATCH: u32 = 1_000;
 /// A younger file may belong to a running fetch, which adds the row after the file.
 const UNTRACKED_FILE_AGE: Duration = Duration::from_secs(3600);
@@ -26,6 +32,8 @@ pub struct SweepReport {
     pub temporary: u64,
     /// Rows whose file was missing.
     pub repaired: u64,
+    /// Size of every file removed, in bytes.
+    pub bytes: u64,
 }
 
 /// Removes what retention allows, then repairs differences between files and rows.
@@ -47,7 +55,7 @@ fn remove_expired(
     now: i64,
     report: &mut SweepReport,
 ) -> Result<(), AcquireError> {
-    let cutoff = now - AUDIO_RETENTION_DAYS * DAY_MS;
+    let cutoff = audio_cutoff(now);
     let mut after = None;
     loop {
         let batch = database.sweep_candidates(cutoff, now, after, SWEEP_BATCH)?;
@@ -59,6 +67,7 @@ fn remove_expired(
             store.remove(item.stream_id, item.itag, item.sq)?;
             database.delete_swept(&item)?;
             report.expired += 1;
+            report.bytes += item.size;
         }
     }
 }
@@ -92,8 +101,14 @@ fn reconcile(
             continue;
         }
         match std::fs::remove_file(&file.path) {
-            Ok(()) if file.key.is_some() => report.orphans += 1,
-            Ok(()) => report.temporary += 1,
+            Ok(()) => {
+                report.bytes += file.size;
+                if file.key.is_some() {
+                    report.orphans += 1;
+                } else {
+                    report.temporary += 1;
+                }
+            }
             Err(error) if error.kind() == ErrorKind::NotFound => {}
             Err(error) => return Err(error.into()),
         }

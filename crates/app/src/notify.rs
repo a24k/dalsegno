@@ -1,5 +1,6 @@
 //! The words of a notification. UI text and notifications are English (D-28).
 
+use crate::storage::size_text;
 use crate::zone::shown;
 use chrono_tz::Tz;
 use dalsegno_io::webhook::{Link, Message, Tone};
@@ -20,6 +21,8 @@ pub const SERVICE: &str = "service";
 pub const SUMMARY: &str = "summary";
 /// The kind of a notification about an export that has finished or failed.
 pub const EXPORT: &str = "export";
+/// The kind of a notification about a sweep that failed.
+pub const SWEEP: &str = "sweep";
 
 const HOUR_MS: f64 = 3_600_000.0;
 
@@ -80,7 +83,7 @@ fn link(notification: &Notification, public_url: Option<&str>) -> Option<Link> {
         (format!("Open change {id}"), format!("changes/{id}"))
     } else if let Some(id) = clip_id(subject) {
         (format!("Open clip {id}"), format!("clips/{id}/export"))
-    } else if notification.kind == SERVICE {
+    } else if matches!(notification.kind.as_str(), SERVICE | SWEEP) {
         ("Open the jobs".to_string(), "jobs".to_string())
     } else if notification.kind == SUMMARY {
         ("Open the dashboard".to_string(), String::new())
@@ -192,14 +195,40 @@ fn describe_start(body: &Value) -> (String, String) {
     )
 }
 
+/// A sweep that failed, which leaves the disk filling.
+fn describe_sweep(body: &Value) -> (String, String) {
+    let why = capitalised(text(body, "error").trim_end_matches('.'));
+    (
+        "Sweep failed".to_string(),
+        format!("{why}. Fragments past retention stay on disk until a sweep succeeds."),
+    )
+}
+
+/// What the last sweep removed and left free, once one has run.
+fn sweep_line(body: &Value, zone: Tz) -> Option<String> {
+    let sweep = &body["sweep"];
+    let at = shown(sweep["at"].as_i64()?, zone)?;
+    let free = sweep["free"].as_u64().map_or_else(String::new, |free| {
+        format!(" and left {} free", size_text(free))
+    });
+    Some(format!(
+        "The last sweep, at {at}, removed {} ({}){free}.",
+        count(number(sweep, "fragments"), "fragment"),
+        size_text(sweep["bytes"].as_u64().unwrap_or(0)),
+    ))
+}
+
 /// One line for a stream in the summary.
 fn summary_line(stream: &Value) -> String {
     let period = stream["period"].as_f64().map_or_else(
         || "no period yet".to_string(),
         |period| format!("period {period:.1} s"),
     );
+    let stored = stream["stored"].as_u64().map_or_else(String::new, |bytes| {
+        format!(", {} on disk", size_text(bytes))
+    });
     format!(
-        "- {}: {}, {period}, {} to fill, {} lost.",
+        "- {}: {}, {period}, {} to fill, {} lost{stored}.",
         text(stream, "stream").replace('\n', " "),
         text(stream, "state"),
         count(number(stream, "open"), "fragment"),
@@ -232,6 +261,7 @@ fn describe_summary(body: &Value, zone: Tz) -> (String, String) {
     };
     let details = lines
         .into_iter()
+        .chain(sweep_line(body, zone))
         .chain([failures])
         .collect::<Vec<_>>()
         .join("\n");
@@ -289,6 +319,7 @@ pub fn render(
             let (event, details, tone) = describe_export(notification, &body);
             ((event, details), stream, tone)
         }
+        SWEEP => (describe_sweep(&body), None, Tone::Bad),
         SERVICE => (describe_start(&body), None, start_tone(&body)),
         SUMMARY => (describe_summary(&body, zone), None, summary_tone(&body)),
         other => (
@@ -676,6 +707,67 @@ mod tests {
         let link = message.link.unwrap();
         assert_eq!(link.label, "Open the dashboard");
         assert_eq!(link.url, "https://dalsegno.example/");
+    }
+
+    #[test]
+    fn a_summary_gives_the_last_sweep_and_each_streams_use_of_disk() {
+        let summary = |free: Value| {
+            let body = json!({
+                "since": DEADLINE_MS,
+                "streams": [{
+                    "stream": "Example TV",
+                    "state": "recording",
+                    "period": 100.0,
+                    "open": 0,
+                    "lost": 0,
+                    "stored": 3_u64 << 30,
+                }],
+                "sweep": {
+                    "at": DEADLINE_MS,
+                    "fragments": 1,
+                    "bytes": 300 << 20,
+                    "free": free,
+                },
+                "failed": [],
+            });
+            render(
+                &notification(SUMMARY, "summary:2026-11-05", body),
+                None,
+                NOW,
+            )
+            .text
+        };
+
+        assert_eq!(
+            summary(json!(5_u64 << 30)),
+            "- Example TV: recording, period 100.0 s, 0 fragments to fill, 0 lost, 3.0 GiB on \
+             disk.\n\
+             The last sweep, at 11/04 22:00 JST, removed 1 fragment (300 MiB) and left 5.0 GiB \
+             free.\n\
+             No jobs failed since 11/04 22:00 JST."
+        );
+        assert!(summary(Value::Null).contains("removed 1 fragment (300 MiB).\n"));
+    }
+
+    #[test]
+    fn a_failed_sweep_is_red_and_opens_the_jobs() {
+        let body = json!({ "error": "read-only file system." });
+
+        let message = render(
+            &notification(SWEEP, "sweep:3:failed", body),
+            Some("https://example.com"),
+            NOW,
+        );
+
+        assert_eq!(
+            (message.title().as_str(), message.tone),
+            ("Sweep failed", Tone::Bad)
+        );
+        assert_eq!(
+            message.text,
+            "Read-only file system. Fragments past retention stay on disk until a sweep succeeds."
+        );
+        assert_eq!(message.link.unwrap().url, "https://example.com/jobs");
     }
 
     #[test]

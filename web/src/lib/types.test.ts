@@ -64,6 +64,7 @@ function stream(state: Stream['state']): Stream {
     state_reason: null,
     period: null,
     follow_sq: null,
+    fragment_len: 5,
     last_fetch_at: null,
     open_fragments: 0,
     lost_fragments: 0,

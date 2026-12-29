@@ -16,7 +16,7 @@ use crate::error::AcquireError;
 use crate::fetch::lock;
 use crate::lifecycle::ensure_program;
 use crate::notify::EXPORT as EXPORT_POST;
-use crate::time::now_ms;
+use crate::time::{at_stream_time, now_ms};
 use crate::zone::local_time;
 use chrono_tz::Tz;
 use dalsegno_core::export::{CutError, ExportKind, check_air_time};
@@ -197,8 +197,7 @@ fn unix_seconds_at(database: &Database, stream_id: i64, time: f64) -> Result<i64
         .ok_or(AcquireError::InvalidRequest(
             "the stream has not been followed, so the cut cannot be dated",
         ))?;
-    let at_ms = sample.observed_at as f64 - (sample.head_time - time) * MILLIS_PER_SECOND;
-    Ok((at_ms / MILLIS_PER_SECOND).round() as i64)
+    Ok((at_stream_time(&sample, time) / MILLIS_PER_SECOND).round() as i64)
 }
 
 /// The period a cycle clip should last: the one measured from its start when that is current,

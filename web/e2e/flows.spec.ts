@@ -20,6 +20,29 @@ async function exportAndConfirm(page: Page) {
   await expect(page.getByText(/Example TV\//)).toBeVisible()
 }
 
+test('a stream shows what is recorded and what it takes on disk', async ({ page }) => {
+  await page.goto('/streams/1')
+  const state = page.getByRole('region', { name: 'State' })
+
+  await expect(state.getByText('60.0 s')).toBeVisible()
+  const video = state.getByRole('row', { name: /Video \(itag 248, VP9 1080p\)/ })
+  await expect(video).toContainText('Stream time 0:04:00 to 0:20:00')
+  await expect(video).toContainText('UTC')
+  await expect(state.getByRole('row', { name: /Audio \(itag 251/ })).toBeVisible()
+})
+
+test('a stream shows its use of disk over time', async ({ page }) => {
+  await page.goto('/streams/1')
+  const chart = page.getByRole('slider', { name: 'Sweep' })
+
+  await chart.press('Home')
+  await expect(chart).toHaveAttribute('aria-valuetext', /versions alone 2\.0 GiB.*Free 118\.0 GiB/)
+  await chart.press('ArrowRight')
+  await expect(chart).toHaveAttribute('aria-valuetext', /Not held 1\.2 GiB/)
+  await page.getByText('Show the sweeps as a table').click()
+  await expect(page.getByRole('row', { name: /5\.0 GiB/ })).toHaveCount(8)
+})
+
 test('a program keeps the audio language it is given', async ({ page }) => {
   await page.goto('/streams/1')
   const save = page.getByRole('button', { name: 'Save program' })

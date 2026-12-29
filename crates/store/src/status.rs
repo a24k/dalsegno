@@ -19,6 +19,8 @@ pub struct StreamStatus {
     pub state_reason: Option<String>,
     /// Loop period, once found.
     pub period: Option<f64>,
+    /// Fragment length, in seconds.
+    pub fragment_len: f64,
     /// Next `sq` to follow.
     pub follow_sq: Option<u64>,
     /// When a fragment was last stored.
@@ -104,7 +106,7 @@ const STREAM_COLUMNS: &str = "id, video_id, title, state, state_reason, period, 
       WHERE gaps.stream_id = streams.id AND gaps.status = 'open'), \
      (SELECT COALESCE(SUM(sq_last - sq_first + 1), 0) FROM gaps \
       WHERE gaps.stream_id = streams.id AND gaps.status = 'lost'), \
-     program_id";
+     program_id, fragment_len";
 const VERSION_COLUMNS: &str = "id, stream_id, period_audio, period_video, anchor_time, \
                                first_seen_at, on_air_from_time, on_air_until_time, \
                                last_cycle_start_time";
@@ -126,6 +128,7 @@ fn read_stream(row: &Row<'_>) -> rusqlite::Result<RawStream> {
         open_fragments: row.get::<_, i64>(8)? as u64,
         lost_fragments: row.get::<_, i64>(9)? as u64,
         program_id: row.get(10)?,
+        fragment_len: row.get(11)?,
     };
     Ok((status, row.get(3)?))
 }
@@ -512,6 +515,7 @@ mod tests {
         assert_eq!(status.state, StreamState::Registered);
         assert_eq!(status.last_fetch_at, Some(5_000));
         assert_eq!(status.period, Some(1_800.0));
+        assert_eq!(status.fragment_len, 5.0);
         assert_eq!(status.follow_sq, None);
     }
 

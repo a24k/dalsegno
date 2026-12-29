@@ -234,6 +234,25 @@ CREATE TABLE ip_family_events (
   id INTEGER PRIMARY KEY,
   at INTEGER NOT NULL, family TEXT NOT NULL, reason TEXT NOT NULL
 );
+
+CREATE TABLE sweeps (
+  id INTEGER PRIMARY KEY,
+  at INTEGER NOT NULL,
+  removed_fragments INTEGER NOT NULL, -- expired ones and files without a row
+  removed_bytes INTEGER NOT NULL,     -- every file removed, temporary ones too
+  free_bytes INTEGER                  -- on the data volume, after the sweep; NULL if not read
+);
+
+-- What a sweep left of each track that had fragments.
+CREATE TABLE storage_samples (
+  stream_id INTEGER NOT NULL REFERENCES streams(id),
+  sweep_id INTEGER NOT NULL REFERENCES sweeps(id),
+  itag INTEGER NOT NULL,
+  held_fragments INTEGER NOT NULL, held_bytes INTEGER NOT NULL,        -- under a live hold
+  version_fragments INTEGER NOT NULL, version_bytes INTEGER NOT NULL,  -- of those, under versions' alone
+  unheld_fragments INTEGER NOT NULL, unheld_bytes INTEGER NOT NULL,    -- a later sweep may remove them
+  PRIMARY KEY (stream_id, sweep_id, itag)
+) WITHOUT ROWID;
 ```
 
 ## Time mapping
@@ -258,6 +277,7 @@ Interpolating across more than 10 minutes is flagged as approximate in results.
 | Notifications | Sent notifications 30 days. |
 | `head_samples` | 30 days, then thinned to hourly. |
 | Jobs | Succeeded jobs 30 days; failed jobs are kept. |
+| `sweeps`, `storage_samples` | Kept: a row a day, and one a day for each track. |
 
 File paths derive from the fragment key, so they are not stored. The sweep runs daily and
 removes the file before the row, so a crash leaves a row whose file is missing, which is

@@ -5,7 +5,7 @@
 
 use crate::catalog::{
     add_stream, create_program, link_stream, list_program_changes, list_programs, list_versions,
-    patch_stream, program_detail, put_program,
+    patch_stream, program_detail, put_program, stream_storage, stream_storage_samples,
 };
 use crate::changes::{
     change_detail, change_diff, clip_detail, create_clip, dismiss_change, patch_clip,
@@ -274,6 +274,7 @@ pub(crate) fn stream_json(stream: &StreamStatus) -> Value {
         "state": stream.state.as_str(),
         "state_reason": stream.state_reason,
         "period": stream.period,
+        "fragment_len": stream.fragment_len,
         "follow_sq": stream.follow_sq,
         "last_fetch_at": stream.last_fetch_at,
         "open_fragments": stream.open_fragments,
@@ -615,6 +616,8 @@ pub fn router(state: ApiState) -> Router {
     let api = Router::new()
         .route("/streams", get(list_streams).post(add_stream))
         .route("/streams/{id}", get(stream_detail).patch(patch_stream))
+        .route("/streams/{id}/storage", get(stream_storage))
+        .route("/streams/{id}/storage/samples", get(stream_storage_samples))
         .route("/streams/{id}/link", post(link_stream))
         .route("/streams/{id}/start", post(start_stream))
         .route("/streams/{id}/stop", post(stop_stream))

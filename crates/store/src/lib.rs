@@ -11,6 +11,8 @@ pub mod known;
 pub mod notifications;
 pub mod programs;
 pub mod retention;
+pub mod samples;
 pub mod settings;
 pub mod status;
 pub mod streams;
+pub mod usage;

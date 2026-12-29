@@ -43,6 +43,8 @@ pub struct SweepItem {
     pub itag: u32,
     /// Sequence number.
     pub sq: u64,
+    /// Its file's size, in bytes.
+    pub size: u64,
 }
 
 impl Database {
@@ -93,7 +95,7 @@ impl Database {
             (item.stream_id, item.itag, item.sq as i64)
         });
         let mut statement = self.connection.prepare_cached(
-            "SELECT f.stream_id, f.itag, f.sq FROM fragments f \
+            "SELECT f.stream_id, f.itag, f.sq, f.size FROM fragments f \
              JOIN streams s ON s.id = f.stream_id \
              WHERE (f.stream_id, f.itag, f.sq) > (?3, ?4, ?5) \
              AND (f.itag != s.audio_itag OR f.fetched_at < ?1) \
@@ -111,6 +113,7 @@ impl Database {
                         stream_id: row.get(0)?,
                         itag: row.get(1)?,
                         sq: row.get::<_, i64>(2)? as u64,
+                        size: row.get::<_, i64>(3)? as u64,
                     })
                 },
             )?
@@ -345,6 +348,7 @@ mod tests {
             stream_id: id,
             itag,
             sq: 1,
+            size: 100,
         };
 
         database.delete_swept(&swept(VIDEO)).unwrap();
