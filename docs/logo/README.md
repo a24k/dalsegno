@@ -12,6 +12,7 @@ dots. The blue slash is the one accent.
 - Every cut and slant runs at 45°: the ends of the S, the slash, the tails, and the bar of the e.
 - The slash is as long as the S is wide along that direction, so its ends line up with the corners
   of the S.
+- Beside the name, the centre of the sign is level with the centre of the o.
 - Gaps between letters hold the same area of white, not the same distance.
 
 | | Ink | Slash |

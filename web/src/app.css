@@ -136,7 +136,7 @@ header {
   --logo-height: 2.5rem;
 
   height: var(--logo-height);
-  vertical-align: calc(var(--logo-height) * -92 / 246);
+  vertical-align: calc(var(--logo-height) * -86 / 243);
 }
 
 .identity {
