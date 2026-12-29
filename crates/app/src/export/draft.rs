@@ -607,6 +607,7 @@ async fn build_draft<E: Ensure>(
                 "artist": tags.artist,
                 "date": tags.date,
                 "description": tags.description,
+                "audio_language": tags.audio_language,
                 "named_at": plan.cut.named_at,
             })
             .to_string(),

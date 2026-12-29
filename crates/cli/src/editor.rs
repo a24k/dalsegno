@@ -69,6 +69,7 @@ fn evidence_text(candidate: &Value) -> &str {
         "both" => "black+silence",
         "black_only" => "black only",
         "silence_only" => "silence only",
+        "comparison" => "comparison only",
         other => other,
     }
 }
@@ -87,6 +88,9 @@ fn end_line(candidate: &Value) -> String {
     let edge = match text(candidate, "edge") {
         "sound_stops" => "sound stops",
         "sound_returns" => "sound returns",
+        "black_begins" => "black begins",
+        "black_ends" => "black ends",
+        "region_ends" => "region ends",
         other => other,
     };
     format!(
@@ -114,7 +118,7 @@ fn edge_text(label: &str, report: &Value) -> String {
         lines
     };
     let relaxed = if report["relaxed"].as_bool().unwrap_or(false) {
-        "  silence was loosened to find these\n"
+        "  silence detection was loosened\n"
     } else {
         ""
     };
@@ -231,18 +235,26 @@ mod tests {
     }
 
     #[test]
-    fn an_end_edge_names_the_edge_of_the_silence_and_a_relaxed_search() {
+    fn an_end_edge_names_what_happens_at_each_end_and_a_relaxed_search() {
         let report = json!({
             "around": 100.0, "window": { "start": 80.0, "end": 120.0 },
             "starts": [], "relaxed": true,
-            "ends": [{ "time": 101.25, "edge": "sound_returns", "evidence": "black_only" }],
+            "ends": [
+                { "time": 101.25, "edge": "sound_returns", "evidence": "silence_only" },
+                { "time": 102.5, "edge": "region_ends", "evidence": "comparison" },
+                { "time": 99.0, "edge": "black_begins", "evidence": "black_only" },
+                { "time": 99.5, "edge": "black_ends", "evidence": "black_only" },
+            ],
         });
 
         assert_eq!(
             edge_text("end", &report),
             "end  around 0:01:40.0  window 0:01:20.0\u{2013}0:02:00.0\n\
-             \x20 end 0:01:41.250  sound returns  black only\n\
-             \x20 silence was loosened to find these\n"
+             \x20 end 0:01:41.250  sound returns  silence only\n\
+             \x20 end 0:01:42.500  region ends  comparison only\n\
+             \x20 end 0:01:39.000  black begins  black only\n\
+             \x20 end 0:01:39.500  black ends  black only\n\
+             \x20 silence detection was loosened\n"
         );
     }
 

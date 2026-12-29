@@ -4,6 +4,7 @@ import {
   isActive,
   type Edge,
   type EdgeReport,
+  type EndEdge,
   type Evidence,
   type Interval,
   type Job,
@@ -169,6 +170,15 @@ const EVIDENCE: Record<Evidence, string> = {
   both: 'black and silence',
   black_only: 'black only',
   silence_only: 'silence only',
+  comparison: 'comparison only',
+}
+
+const END_EDGE: Record<EndEdge, string> = {
+  sound_stops: 'sound stops',
+  sound_returns: 'sound returns',
+  black_begins: 'black begins',
+  black_ends: 'black ends',
+  region_ends: 'region ends',
 }
 
 /** The words for what a candidate rests on. */
@@ -195,7 +205,7 @@ export function candidateRows(edge: 'start' | 'end', report: EdgeReport): Candid
   return report.ends.map((candidate, index) => ({
     key: `end-${index}`,
     time: candidate.time,
-    detail: `${candidate.edge === 'sound_stops' ? 'sound stops' : 'sound returns'}, ${evidenceWords(candidate.evidence)}`,
+    detail: `${END_EDGE[candidate.edge]}, ${evidenceWords(candidate.evidence)}`,
   }))
 }
 

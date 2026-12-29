@@ -66,10 +66,11 @@ other failed probe a `502` `probe_failed` with the reason in the service log. `P
 `POST /streams/{id}/link` takes `{"program": <id>}` and is refused with `409` when the program has versions from another
 stream, which analysis cannot continue yet, or when the stream already has versions under its
 own program. A program is `short_name`, `output_dir`, `name_template`, `addition_suffix`,
-`artist`, `content_date` and `description`, the first two required and the template and suffix
-defaulting; `POST` answers `201` and `PUT` replaces the whole of it, and each answer adds the
-`stream_ids` linked to it. The folder, the template and the texts, of at most 4096 bytes each and
-without control characters, are checked before anything is stored.
+`artist`, `content_date`, `description` and `audio_language` (a three-letter ISO 639-2 code), the
+first two required and the template and suffix defaulting; `POST` answers `201` and `PUT` replaces
+the whole of it, and each answer adds the `stream_ids` linked to it. The folder, the template, the
+language and the texts, of at most 4096 bytes each and without control characters, are checked
+before anything is stored.
 `GET /programs/{id}/versions` and `/changes` page newest first. A stream stores a known clip
 from its envelope with `POST /programs/{id}/known-clips`, which takes `name`, `stream`, `start`
 and `end` in stream time, at most 1800 s long, and is refused with `409` where the stored
@@ -110,7 +111,8 @@ the stored audio fragment holding it (D-06), and a `start` with no stored audio 
 `GET /clips/{id}/candidates` gives `clip`, and for each edge, `start` and `end`, a report with
 the `window` of stream time its files cover, the `preview_start` of the preview's first frame,
 the `keyframes`, the `black` and `silence` intervals, the `starts` and `ends` candidates best
-first, whether detection was `relaxed` and the `sprite` (`start`, `interval`, `count`,
+first (an end's `edge` is `sound_stops`, `sound_returns`, `region_ends`, `black_begins` or
+`black_ends`), whether detection was `relaxed` and the `sprite` (`start`, `interval`, `count`,
 `columns`, `rows`, `tile_width`, `tile_height`; tile i shows `start + i·interval`, left to right
 then top to bottom, or null for a report made before it); a cycle clip also has its measured `period`. All
 times are stream time, and nothing names a path or URL. A report is shown only while its edge
@@ -178,7 +180,7 @@ dalsegno start <id>
 dalsegno stop  <id>
 dalsegno add      <id>
 dalsegno program  <id> --short-name <name> --output-dir <dir> [--template <t>] [--suffix <s>]
-                  [--artist <a>] [--date <d>] [--description <d>]
+                  [--artist <a>] [--date <d>] [--description <d>] [--audio-language <code>]
 dalsegno programs
 dalsegno link     <id> <program>
 dalsegno versions <program>
