@@ -36,7 +36,7 @@ needs only Docker with Compose.
 
 Audio takes about 18 GB for each stream with the default 14 days, and each version of a loop keeps one
 cycle for good. Exports need twice their own size for a while, on top of 10 GiB that they leave free
-for the recording.
+for the recording. [Disk usage](#disk-usage) tells how it develops.
 
 ### Behind a proxy
 
@@ -105,9 +105,11 @@ too.
 change, the older version stops with `the database has schema version N, newer than this program`: put
 the backup back first, as below.
 
-**From 0.7 or older**, two things change. The service no longer runs as root, so give its user what root
+**From 0.7 or older**, three things change. The database schema does, so back it up. The service no
+longer runs as root, so give its user what root
 made before the first start; otherwise it stops with an error naming `/data`, or exports cannot be
-published. And times follow `TZ` instead of Japan time.
+published. And times follow `TZ` instead of Japan time. A 1.0.0 release candidate before `-rc.2` has the
+old schema too.
 
 ```sh
 docker compose down
@@ -126,7 +128,7 @@ sudo find /path/to/library -user root -exec chown 1000:1000 {} +
 | `data/work/` | Only for clips that were built and not yet published. |
 
 Copying the database file while the service runs can miss what is still in its `-wal` file. Let SQLite
-make the copy instead, with the `sqlite3` command on the host, as the owner of `data`:
+make the copy instead, with the `sqlite3` command on the host, as the owner of `data` or as root:
 
 ```sh
 sqlite3 data/dalsegno.sqlite3 ".backup 'dalsegno-backup.sqlite3'"
@@ -139,6 +141,16 @@ Without `sqlite3`, stop the service and copy `data/dalsegno.sqlite3` along with 
 `data/dalsegno.sqlite3` with the owner the service runs as, and start the version that made it or a later
 one. The service fetches what it lacks since the backup, and the next sweep brings the fragments and the
 database into line.
+
+## Disk usage
+
+A sweep runs once a day. It removes what no version, change or clip holds: audio 14 days after it was
+fetched, and video at once. A stream's page shows what each track has on disk, what keeps it and what
+the next sweep removes, with a chart of what each sweep left and the free space on the data volume. `dalsegno
+status` gives the sizes, and the daily summary has them with what the last sweep removed.
+
+What is held for a version, a change or a clip is not removed by age. If free space keeps falling, look
+there first. A sweep that fails sends a notification, as the disk fills until one succeeds.
 
 ## Troubleshooting
 
@@ -168,6 +180,7 @@ A **lost** fragment left the DVR before it could be fetched, and the recording k
 | `the data directory /data is not writable` | The volume belongs to another user. | `chown` it to the user the service runs as. |
 | `the database has schema version N, newer than this program` | An older version was started on a newer database. | Go back to the newer version, or restore the backup. |
 | `the export needs about ... kept free for recording`, or `the export stopped, as the disk fell under ...` | Less than 10 GiB would stay free. | Free some space, then export again. The draft is kept. |
+| `Sweep failed` in a notification | The disk refuses writes, or a file under `/data` belongs to another user. | Mend what the message names, then run `docker compose exec dalsegno dalsegno sweep`. |
 | `fragment storage failed` | The disk is full or refuses writes. | Free some space. Following goes on by itself. |
 | `fragments of this range have left the DVR` | The video was not fetched in time. | It cannot be recovered. A part that still loops can be cut from the latest cycle. |
 | The page does not open through the proxy, though it does at the host | `DALSEGNO_PUBLIC_URL` does not match. | Set it to the proxy's address and restart. |
