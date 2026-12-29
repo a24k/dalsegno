@@ -54,6 +54,25 @@ test('the time zone is saved by name, and a name that is none is refused', async
   await expect(page.getByLabel('Time zone')).toHaveValue('UTC')
 })
 
+// Whether the browser's own list of time zones holds UTC differs from one browser to another.
+for (const holdsUtc of [true, false]) {
+  test(`the settings load in a browser that ${holdsUtc ? 'lists' : 'leaves out'} UTC`, async ({
+    page,
+  }) => {
+    await page.addInitScript(
+      (zones) => {
+        Intl.supportedValuesOf = () => zones
+      },
+      holdsUtc ? ['Asia/Tokyo', 'UTC'] : ['Asia/Tokyo'],
+    )
+    await page.goto('/settings')
+
+    await expect(page.getByLabel('Time zone')).toHaveValue('UTC')
+    await expect(page.locator('#timezones option[value="UTC"]')).toHaveCount(1)
+    await expect(page.getByText('webhook_format')).toBeVisible()
+  })
+}
+
 test('a value out of range is refused with the reason', async ({ page }) => {
   await page.goto('/settings')
 

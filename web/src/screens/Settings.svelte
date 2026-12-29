@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api, ApiError } from '../lib/api'
-  import { DEFAULT_ZONE, moment } from '../lib/format'
+  import { moment, zoneNames } from '../lib/format'
   import { live } from '../lib/live.svelte'
   import type { Stream } from '../lib/types'
 
@@ -35,7 +35,7 @@
     daily_summary: 'Daily summary',
   }
   const OFF = 'off'
-  const ZONES = [DEFAULT_ZONE, ...Intl.supportedValuesOf('timeZone')]
+  const ZONES = zoneNames()
 
   let view = $state<SettingsView | null>(null)
   let streams = $state<Stream[]>([])
