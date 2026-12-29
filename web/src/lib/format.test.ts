@@ -1,5 +1,16 @@
 import { describe, expect, test } from 'vitest'
-import { ago, clock, dvrClock, gib, holes, moment, percent, period, timeLeft } from './format'
+import {
+  ago,
+  clock,
+  dvrClock,
+  gib,
+  holes,
+  moment,
+  percent,
+  period,
+  timeLeft,
+  zoneNames,
+} from './format'
 
 // 2026-11-04 13:00 UTC, which is 22:00 in Japan.
 const DEADLINE = Date.UTC(2026, 10, 4, 13, 0)
@@ -21,6 +32,13 @@ describe('moment', () => {
 
   test('gives UTC for a zone the browser does not know', () => {
     expect(moment(DEADLINE, 'Mars/Olympus')).toBe('11/04 13:00 UTC')
+  })
+})
+
+describe('zoneNames', () => {
+  test('gives UTC first and once, whether or not the browser lists it', () => {
+    expect(zoneNames(['Asia/Tokyo', 'UTC'])).toEqual(['UTC', 'Asia/Tokyo'])
+    expect(zoneNames(['Asia/Tokyo'])).toEqual(['UTC', 'Asia/Tokyo'])
   })
 })
 

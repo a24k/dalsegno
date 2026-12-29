@@ -27,6 +27,14 @@ function abbreviation(ms: number, timeZone: string): string {
   return names.find((name) => !/^GMT[+-]/.test(name)) ?? names[0]
 }
 
+/**
+ * The zones to suggest, UTC first and each once: some browsers list UTC themselves and others
+ * leave it out.
+ */
+export function zoneNames(listed = Intl.supportedValuesOf('timeZone')): string[] {
+  return [...new Set([DEFAULT_ZONE, ...listed])]
+}
+
 function isKnownZone(zone: string): boolean {
   try {
     new Intl.DateTimeFormat('en-GB', { timeZone: zone })
