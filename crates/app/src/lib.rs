@@ -22,6 +22,7 @@ pub mod new_regions;
 pub mod notify;
 pub mod offline;
 pub mod probe;
+mod region_ends;
 pub mod remote;
 pub mod retention;
 pub mod schedule;

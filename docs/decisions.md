@@ -325,6 +325,10 @@ boundaries are kept as known answers. An end at a returning sound sits 0.1 s bef
 video has begun by then. A silence running off the end of the examined audio never returned, so it
 offers no such end.
 
+**Addition.** Of the first four ends a person confirmed, three had no silence near them and so no
+candidate. One was the end of the region to the millisecond and one was 0.06 s into a black, so both
+are offered too, after the ends at a silence. The third, the end of a cycle, was set by its period.
+
 ### D-32 Production runs a version chosen on purpose
 
 A service that records for days must not change under its operator, and `latest` from every merge
@@ -404,3 +408,14 @@ carries the zone's abbreviation or offset. The Web UI learns it from the `resync
 again when the setting changes. Changing it changes the names of later exports only. A daily summary
 due at a time that a change of clocks skips goes out as long after the change, and one due at a time
 that comes twice goes out the first time.
+
+### D-37 What 1.x keeps compatible
+
+After 1.0 an update should not break a running install, but nothing said what counts as breaking.
+
+**Decision.** [Compatibility](compatibility.md) states it for the database, configuration, API, CLI,
+exports and image. Additions are free, and a removal needs a major version, except that a
+configuration key may go after at least one minor release in which it still works with a warning.
+Migrations only go forward, so the way back over one is a backup, not a downgrade. The release notes
+announce each deprecation and schema change. A change YouTube forces, or a security fix, may break the
+promise, and then says so first.

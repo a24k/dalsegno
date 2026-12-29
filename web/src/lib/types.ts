@@ -287,7 +287,7 @@ export interface Keyframe {
 }
 
 /** What a boundary candidate rests on. */
-export type Evidence = 'both' | 'black_only' | 'silence_only'
+export type Evidence = 'both' | 'black_only' | 'silence_only' | 'comparison'
 
 /** A keyframe a cut can start from. */
 export interface StartCandidate {
@@ -296,10 +296,14 @@ export interface StartCandidate {
   interval: Interval
 }
 
-/** A time a cut can end at, on one edge of a silence. */
+/** What happens at a time a cut can end at. */
+export type EndEdge =
+  'sound_stops' | 'sound_returns' | 'black_begins' | 'black_ends' | 'region_ends'
+
+/** A time a cut can end at. */
 export interface EndCandidate {
   time: number
-  edge: 'sound_stops' | 'sound_returns'
+  edge: EndEdge
   evidence: Evidence
 }
 

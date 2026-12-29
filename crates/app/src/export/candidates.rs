@@ -183,10 +183,12 @@ pub(super) struct Examination {
     pub(super) ends: Vec<EndCandidate>,
 }
 
-/// Runs black and silence detection over a neighbourhood and ranks the candidates.
+/// Runs black and silence detection over a neighbourhood and ranks the candidates, with the
+/// `region_ends` that lie in it among the ends.
 pub(super) async fn examine(
     tools: &Ffmpeg,
     place: &Neighbourhood,
+    region_ends: &[f64],
 ) -> Result<Examination, AcquireError> {
     let black_log = tools.detect_black(&place.video).await?;
     let black = shifted(&parse_black(&black_log), place.video_start());
@@ -205,9 +207,14 @@ pub(super) async fn examine(
         found
     };
     let silence = shifted(&silence, place.audio_start);
+    let region_ends: Vec<f64> = region_ends
+        .iter()
+        .copied()
+        .filter(|end| (place.video_start()..=place.end()).contains(end))
+        .collect();
     Ok(Examination {
         starts: start_candidates(&black, &silence, &place.keyframes()),
-        ends: end_candidates(&black, &silence, place.audio_start + length),
+        ends: end_candidates(&black, &silence, &region_ends, place.audio_start + length),
         black,
         silence,
         relaxed,
@@ -228,7 +235,7 @@ where
 {
     let row = library.registered(stream)?;
     let place = neighbourhood(library, &row, time, &Using(ensure)).await?;
-    let found = examine(tools, &place).await?;
+    let found = examine(tools, &place, &[]).await?;
     let contact_sheet = place.video.with_file_name("sheet.jpg");
     if let Some(layout) = dalsegno_core::export::sprite_layout(place.video_start(), place.end()) {
         tools.sprite(&place.video, &contact_sheet, &layout).await?;
