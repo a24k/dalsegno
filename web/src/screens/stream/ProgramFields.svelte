@@ -30,6 +30,20 @@
   <label for="{prefix}-date">Content date</label>
   <input id="{prefix}-date" type="text" placeholder="2026-11-01" bind:value={form.contentDate} />
 </div>
+<div class="field">
+  <label for="{prefix}-audio-language">Audio language</label>
+  <input
+    id="{prefix}-audio-language"
+    type="text"
+    placeholder="jpn"
+    maxlength="3"
+    pattern="[A-Za-z]{'{3}'}"
+    title="Three letters, such as jpn"
+    autocapitalize="none"
+    bind:value={form.audioLanguage}
+  />
+  <p class="muted">An ISO 639-2 code. Leave it empty to write no tag.</p>
+</div>
 <div class="field wide">
   <label for="{prefix}-description">Description</label>
   <textarea id="{prefix}-description" rows="3" bind:value={form.description}></textarea>

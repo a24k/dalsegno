@@ -11,6 +11,7 @@ const program: Program = {
   artist: null,
   content_date: '2026-11-01',
   description: null,
+  audio_language: 'jpn',
   output_dir: '/out',
   stream_ids: [2],
 }
@@ -24,6 +25,7 @@ describe('programBody', () => {
       artist: '',
       content_date: '',
       description: '',
+      audio_language: '',
     })
   })
 
@@ -31,6 +33,7 @@ describe('programBody', () => {
     const body = programBody({ ...formOf(program) })
     expect(body.name_template).toBe('{short_name}')
     expect(body.addition_suffix).toBe(' addition')
+    expect(body.audio_language).toBe('jpn')
   })
 })
 

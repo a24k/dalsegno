@@ -177,6 +177,7 @@ fn setup() -> Option<Setup> {
                 artist: None,
                 content_date: Some("2026-01-01".to_string()),
                 description: None,
+                audio_language: Some("jpn".to_string()),
                 output_dir: "Example TV".to_string(),
             },
         )
@@ -230,6 +231,18 @@ async fn plex(found: bool) -> MockServer {
     server
 }
 
+/// Returns the language a file's audio track is tagged with.
+fn audio_language(setup: &Setup, file: &Path) -> String {
+    let output = Command::new(&setup.tools.ffprobe)
+        .args(["-v", "error", "-select_streams", "a:0"])
+        .args(["-show_entries", "stream_tags=language", "-of", "csv=p=0"])
+        .arg(file)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    String::from_utf8_lossy(&output.stdout).trim().to_string()
+}
+
 #[tokio::test]
 async fn an_export_leaves_a_complete_folder() {
     let Some(setup) = setup() else {
@@ -251,6 +264,7 @@ async fn an_export_leaves_a_complete_folder() {
     let nfo = fs::read_to_string(file(".nfo")).unwrap();
     assert!(nfo.contains("<runtime>1</runtime>"), "{nfo}");
     assert!(nfo.contains("<uniqueid type=\"dalsegno\""), "{nfo}");
+    assert_eq!(audio_language(&setup, &file(".mp4")), "jpn");
     let names: Vec<_> = fs::read_dir(&report.folder).unwrap().collect();
     assert_eq!(names.len(), 5);
 }
@@ -274,6 +288,7 @@ async fn an_export_turns_the_draft_into_the_clip_with_how_to_make_it_again() {
     assert_eq!(clip.clip.duration, 6.0);
     assert!(clip.clip.metadata.contains("Only the part added"));
     assert!(clip.clip.metadata.contains(&NAMED_AT.to_string()));
+    assert!(clip.clip.metadata.contains("\"audio_language\":\"jpn\""));
     assert_eq!(
         clip.output_path.as_deref(),
         Some(report.folder.to_string_lossy().as_ref())
@@ -587,6 +602,7 @@ async fn a_folder_that_leaves_the_library_is_not_recorded() {
         artist: None,
         content_date: None,
         description: None,
+        audio_language: None,
         output_dir: "../elsewhere".to_string(),
     };
 

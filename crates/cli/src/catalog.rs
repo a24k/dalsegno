@@ -23,6 +23,7 @@ pub(crate) struct ProgramArgs {
     pub(crate) artist: Option<String>,
     pub(crate) date: Option<String>,
     pub(crate) description: Option<String>,
+    pub(crate) audio_language: Option<String>,
 }
 
 /// What `known` was asked to do.
@@ -49,6 +50,7 @@ fn program_body(args: &ProgramArgs) -> Value {
         ("artist", &args.artist),
         ("content_date", &args.date),
         ("description", &args.description),
+        ("audio_language", &args.audio_language),
     ];
     for (key, value) in optional {
         if let Some(value) = value {
@@ -334,6 +336,7 @@ mod tests {
             artist: None,
             date: None,
             description: None,
+            audio_language: None,
         }
     }
 
@@ -342,6 +345,7 @@ mod tests {
         let given = ProgramArgs {
             artist: Some("Example".to_string()),
             date: Some("2026-01-01".to_string()),
+            audio_language: Some("jpn".to_string()),
             ..args()
         };
 
@@ -356,6 +360,7 @@ mod tests {
                 "output_dir": "Example TV",
                 "artist": "Example",
                 "content_date": "2026-01-01",
+                "audio_language": "jpn",
             })
         );
     }

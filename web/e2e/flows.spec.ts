@@ -20,6 +20,23 @@ async function exportAndConfirm(page: Page) {
   await expect(page.getByText(/Example TV\//)).toBeVisible()
 }
 
+test('a program keeps the audio language it is given', async ({ page }) => {
+  await page.goto('/streams/1')
+  const save = page.getByRole('button', { name: 'Save program' })
+  // The form for a new program, folded away below, has the same fields.
+  const form = page.locator('form').filter({ has: save })
+  const language = form.getByLabel('Audio language')
+  await language.fill('ja')
+  await save.click()
+  await expect(form.locator('input:invalid')).toHaveCount(1)
+
+  await language.fill('jpn')
+  await save.click()
+  await expect(page.getByText('The program is saved.')).toBeVisible()
+  await page.reload()
+  await expect(language).toHaveValue('jpn')
+})
+
 test('an addition goes from its change to the library and Plex', async ({ page }) => {
   test.setTimeout(3 * SERVICE_WORK)
   // The change's notification links here.
