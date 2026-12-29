@@ -116,7 +116,7 @@ from [roadmap.md](roadmap.md).
 | FR-E4 | Start points are keyframes taken from measured data; end points may be any frame. | M | 4 |
 | FR-E5 | Verify that a full-cycle cut lies wholly within the period its version was on air. | M | 4 |
 | FR-E6 | Produce one folder per version: `.mp4` with faststart, poster, fanart, sanitised `.info.json` and a Kodi movie `.nfo` for Plex's NFO agent. Always `-c copy`. | M | 4 |
-| FR-E7 | Naming follows a per-program template; default `<name> <datetime>[ <suffix>] (<year>)` in JST. | M | 4 |
+| FR-E7 | Naming follows a per-program template; default `<name> <datetime>[ <suffix>] (<year>)`, in the configured time zone. | M | 4 |
 | FR-E8 | Metadata (`title`, `artist`, `date`, `description`) is proposed from stream info and editable. | M | 4 |
 | FR-E9 | Strip IP-bearing keys (`formats`, `requested_formats`, `url`, `manifest_url`, `fragments`, `http_headers`) from `info.json`. | M | 4 |
 | FR-E10 | Assemble locally, transfer to the library, and make the finished folder appear atomically with the configured owner and mode. | M | 4 |

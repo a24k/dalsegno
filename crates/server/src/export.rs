@@ -10,6 +10,7 @@ use axum::body::{Body, Bytes};
 use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use chrono_tz::Tz;
 use dalsegno_app::acquisition::Library;
 use dalsegno_app::catalog::{MAX_TAG_BYTES, has_control, has_control_in_lines};
 use dalsegno_app::error::AcquireError;
@@ -31,6 +32,7 @@ fn internal(error: impl ToString) -> ApiError {
 fn export_json(
     library: &Library,
     destination: Option<&Destination>,
+    zone: Tz,
     id: i64,
 ) -> Result<Value, ApiError> {
     let shared = library.database();
@@ -40,7 +42,12 @@ fn export_json(
         .map_err(internal)?
         .ok_or_else(ApiError::not_found)?;
     let proposal = match clip.state {
-        ClipState::Draft => Some(export_proposal(library, id, &ExportRequest::default())?),
+        ClipState::Draft => Some(export_proposal(
+            library,
+            id,
+            &ExportRequest::default(),
+            zone,
+        )?),
         ClipState::Exported => None,
     };
     let job = lock(&shared)
@@ -64,7 +71,8 @@ pub(crate) async fn get_export(
 ) -> Result<Json<Envelope>, ApiError> {
     let library = state.library.clone();
     let destination = state.services.destination.clone();
-    spawn_blocking(move || export_json(&library, destination.as_ref(), id).map(ok))
+    let zone = state.services.settings.current().timezone;
+    spawn_blocking(move || export_json(&library, destination.as_ref(), zone, id).map(ok))
         .await
         .map_err(internal)?
 }
@@ -118,8 +126,9 @@ pub(crate) async fn post_export(
     check_request(&request)?;
     let library = state.library.clone();
     let destination = state.services.destination.clone();
+    let zone = state.services.settings.current().timezone;
     spawn_blocking(move || {
-        check_export(&library, id, &request, destination.as_ref())?;
+        check_export(&library, id, &request, destination.as_ref(), zone)?;
         let job = ExportTarget { clip: id, request }.job()?;
         let shared = library.database();
         let queued = lock(&shared)
@@ -133,7 +142,7 @@ pub(crate) async fn post_export(
                 "an export of this clip is already waiting or running",
             ));
         }
-        let body = export_json(&library, destination.as_ref(), id)?;
+        let body = export_json(&library, destination.as_ref(), zone, id)?;
         Ok((StatusCode::ACCEPTED, ok(body)))
     })
     .await

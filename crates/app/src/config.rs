@@ -3,7 +3,9 @@
 //! The environment wins, so a container can override a mounted file.
 
 use crate::export::{Destination, PlexTarget};
+use crate::zone::{DEFAULT_ZONE, parse_zone};
 use chrono::NaiveTime;
+use chrono_tz::Tz;
 use dalsegno_core::redact::Redacted;
 use dalsegno_io::transfer::Ownership;
 use dalsegno_io::webhook::WebhookFormat;
@@ -18,11 +20,16 @@ use std::path::{Path, PathBuf};
 const DEFAULT_BIND: &str = "127.0.0.1:8737";
 const CONFIG_ENV: &str = "DALSEGNO_CONFIG";
 const DEFAULT_FILE: &str = ".config/dalsegno/config.toml";
-/// How the time of the daily summary is written, in Japan time.
+/// How the time of the daily summary is written.
 const SUMMARY_TIME_FORMAT: &str = "%H:%M";
 /// What is said when the time of the daily summary cannot be read.
 const BAD_SUMMARY_TIME: &str =
     "DALSEGNO_DAILY_SUMMARY is not a time such as 09:00, so the daily summary is off";
+
+/// The host's or container's own zone, which has no `DALSEGNO_` prefix.
+const ZONE_ENV: &str = "TZ";
+/// What is said when `TZ` names no zone.
+const BAD_ZONE: &str = "TZ is not a time zone such as Asia/Tokyo, so times are in UTC";
 
 /// Why settings could not be read.
 #[derive(Debug, thiserror::Error)]
@@ -81,8 +88,10 @@ pub struct Config {
     pub webhook_format: WebhookFormat,
     /// Base of the links in notifications.
     pub public_url: Option<String>,
-    /// When the daily summary goes out, in Japan time. None turns it off.
+    /// When the daily summary goes out. None turns it off.
     pub daily_summary: Option<NaiveTime>,
+    /// The time zone of every time shown, from `TZ`, or UTC.
+    pub timezone: Tz,
     /// Optional settings that could not be read and were left off, in words. The service runs
     /// without them rather than stopping the recording.
     pub ignored: Vec<String>,
@@ -193,6 +202,7 @@ impl Config {
             Some(None) => vec![BAD_SUMMARY_TIME.to_string()],
             _ => Vec::new(),
         };
+        let timezone = optional(read(ZONE_ENV), parse_zone, BAD_ZONE, &mut ignored);
         let plex_section = optional(
             read("DALSEGNO_PLEX_SECTION").or(file.plex_section.map(|section| section.to_string())),
             |text| text.trim().parse().ok(),
@@ -222,6 +232,7 @@ impl Config {
             webhook_format,
             public_url: read("DALSEGNO_PUBLIC_URL").or(file.public_url),
             daily_summary: daily_summary.flatten(),
+            timezone: timezone.unwrap_or(DEFAULT_ZONE),
             ignored,
             plex_url: read("DALSEGNO_PLEX_URL").or(file.plex_url),
             plex_token: read("DALSEGNO_PLEX_TOKEN")
@@ -529,6 +540,23 @@ mod tests {
 
         assert_eq!(config.daily_summary, None);
         assert_eq!(config.ignored, [BAD_SUMMARY_TIME]);
+    }
+
+    #[test]
+    fn the_time_zone_comes_from_tz_and_is_utc_without_it() {
+        let with = |zone: &'static str| {
+            Config::merge(file("data = \"/d\""), move |name: &str| {
+                (name == "TZ").then(|| zone.to_string())
+            })
+            .unwrap()
+        };
+        let unset = Config::merge(file("data = \"/d\""), no_environment).unwrap();
+
+        assert_eq!(unset.timezone, Tz::UTC);
+        assert!(unset.ignored.is_empty());
+        assert_eq!(with("Asia/Tokyo").timezone, Tz::Asia__Tokyo);
+        assert_eq!(with("JST-9").timezone, Tz::UTC);
+        assert_eq!(with("JST-9").ignored, [BAD_ZONE]);
     }
 
     #[test]

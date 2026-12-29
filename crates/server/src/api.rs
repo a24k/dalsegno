@@ -97,8 +97,8 @@ impl ApiState {
             library,
             database,
             public_host,
+            events: EventBus::new(CAPACITY, services.settings.subscribe()),
             services,
-            events: EventBus::new(CAPACITY),
             stream_check: Arc::default(),
             posters: Arc::new(Semaphore::new(MAX_POSTERS)),
         }

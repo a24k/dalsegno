@@ -2,6 +2,7 @@
 
 use crate::runner::now_ms;
 use chrono::NaiveTime;
+use chrono_tz::Tz;
 use dalsegno_app::error::AcquireError;
 use dalsegno_app::exported::exported;
 use dalsegno_app::fetch::{SharedDatabase, lock};
@@ -82,7 +83,11 @@ fn warn_of_deadlines(database: &Database, now: i64) -> Result<(), AcquireError> 
 
 /// Queues what is due, with the daily summary when it is on, and returns how many jobs that
 /// was.
-fn enqueue_due(database: &Database, summary: Option<NaiveTime>, now: i64) -> Result<usize, String> {
+fn enqueue_due(
+    database: &Database,
+    summary: Option<(NaiveTime, Tz)>,
+    now: i64,
+) -> Result<usize, String> {
     let sweep = NewJob {
         kind: SWEEP.to_string(),
         class: JobClass::Cpu,
@@ -91,7 +96,9 @@ fn enqueue_due(database: &Database, summary: Option<NaiveTime>, now: i64) -> Res
     let swept = enqueue_if_due(database, &sweep, DAY_MS, now).map_err(|error| error.to_string())?;
     warn_of_deadlines(database, now).map_err(|error| error.to_string())?;
     // The summary is extra, so a failure is logged rather than holding up the streams' work.
-    if let Some(Err(error)) = summary.map(|at| enqueue_summary_if_due(database, at, now)) {
+    if let Some(Err(error)) =
+        summary.map(|(at, zone)| enqueue_summary_if_due(database, at, zone, now))
+    {
         tracing::error!(error = %error, "cannot queue the daily summary");
     }
     let rows = database
@@ -110,7 +117,8 @@ pub async fn run_scheduler(
     mut shutdown: watch::Receiver<bool>,
 ) {
     while !*shutdown.borrow() {
-        let summary = settings.borrow().daily_summary;
+        let current = *settings.borrow();
+        let summary = current.daily_summary.map(|at| (at, current.timezone));
         let queued = lock(&database)
             .map_err(|error| error.to_string())
             .and_then(|database| enqueue_due(&database, summary, now_ms()));
@@ -234,7 +242,7 @@ mod tests {
     fn the_daily_summary_goes_out_only_when_it_is_on() {
         let off = Database::open_in_memory().unwrap();
         let on = Database::open_in_memory().unwrap();
-        let midnight = NaiveTime::from_hms_opt(0, 0, 0);
+        let midnight = NaiveTime::from_hms_opt(0, 0, 0).map(|at| (at, Tz::UTC));
 
         enqueue_due(&off, None, 0).unwrap();
         enqueue_due(&on, midnight, 0).unwrap();

@@ -2,6 +2,7 @@
   import { ago, holes, period, timeLeft } from '../lib/format'
   import JobTable from '../lib/JobTable.svelte'
   import ListState from '../lib/ListState.svelte'
+  import { live } from '../lib/live.svelte'
   import { Clock, LiveList } from '../lib/live-list.svelte'
   import { waiting, type Change, type Job, type Stream } from '../lib/types'
 
@@ -80,7 +81,7 @@
               <td>{titles[change.stream_id] ?? `Stream ${change.stream_id}`}</td>
               <td><span class="state" data-state={change.state}>{change.state}</span></td>
               <td>{ago(change.detected_at, clock.now)}</td>
-              <td>{timeLeft(change.dvr_deadline_at, clock.now)}</td>
+              <td>{timeLeft(change.dvr_deadline_at, clock.now, live.timezone)}</td>
             </tr>
           {/each}
         </tbody>

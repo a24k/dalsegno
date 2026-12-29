@@ -6,7 +6,7 @@ in order, tracked by `PRAGMA user_version`.
 Until milestone 5 starts the writer thread, the connection is shared behind a mutex.
 
 Conventions: `stream_time` is seconds of stream clock (`REAL`), always paired with a
-`stream_id` (D-10). `*_at` is epoch milliseconds UTC. JST is applied only for display.
+`stream_id` (D-10). `*_at` is epoch milliseconds UTC. The configured time zone is applied only for display (D-36).
 
 ## Schema
 
