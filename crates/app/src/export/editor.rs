@@ -8,6 +8,7 @@ use super::candidates::{Ensure, MARGIN_SECONDS, examine, neighbourhood, refine_w
 use crate::acquisition::{Acquisition, Library};
 use crate::error::AcquireError;
 use crate::fetch::lock;
+use crate::region_ends::region_ends;
 use dalsegno_core::export::{
     EndCandidate, Interval, Keyframe, RefinedPeriod, SpriteLayout, StartCandidate, sprite_layout,
 };
@@ -305,12 +306,12 @@ impl Library {
         &self,
         tools: &Ffmpeg,
         row: &StreamRow,
-        clip: i64,
+        clip: &ClipStatus,
         edge: Edge,
         time: f64,
         ensure: &E,
     ) -> Result<(), AcquireError> {
-        let directory = self.edge_directory(clip, edge);
+        let directory = self.edge_directory(clip.id, edge);
         let report_path = directory.join(EdgeFile::Report.name());
         let (made, old) = (directory.clone(), report_path.clone());
         blocking(move || {
@@ -322,7 +323,11 @@ impl Library {
         })
         .await?;
         let place = neighbourhood(self, row, time, ensure).await?;
-        let found = examine(tools, &place).await?;
+        let ends = {
+            let database = lock(&self.database)?;
+            region_ends(&database, clip, time, MARGIN_SECONDS)?
+        };
+        let found = examine(tools, &place, &ends).await?;
         tools
             .preview(
                 &place.video,
@@ -412,7 +417,7 @@ pub(crate) async fn prepare_with<E: Ensure>(
         let stored = library.edge_report(clip.id, edge);
         if !is_edge_current(stored.as_ref(), time) {
             library
-                .prepare_edge(tools, &row, clip.id, edge, time, &ensure)
+                .prepare_edge(tools, &row, &clip, edge, time, &ensure)
                 .await?;
         }
     }
@@ -465,6 +470,7 @@ mod tests {
     use super::*;
     use crate::export::candidates::Using;
     use crate::export::find_tools;
+    use dalsegno_core::export::EndEdge;
     use dalsegno_store::fragments::{FragmentRow, HeadSample};
     use dalsegno_store::streams::NewStream;
     use std::process::Command;
@@ -601,6 +607,38 @@ mod tests {
         );
         assert_eq!(start.keyframes.len(), 1);
         assert!(state.end.is_some());
+    }
+
+    // Neither track has black or silence here, so the region is all there is to offer.
+    #[tokio::test]
+    async fn the_end_of_the_clips_region_is_among_the_ends_offered() {
+        let Some(setup) = setup() else {
+            return;
+        };
+        let clip = insert_draft(&setup, 1_006.0, 1_012.0);
+        lock(&setup.library.database)
+            .unwrap()
+            .connection()
+            .execute_batch(
+                "INSERT INTO programs (id, short_name, name_template, addition_suffix, output_dir)
+                   VALUES (1, 'Example TV', '{name}', 'x', 'Example TV');
+                 INSERT INTO versions (id, program_id, stream_id, period_audio, anchor_time,
+                     anchor_at, first_seen_at, on_air_from_time)
+                   VALUES (1, 1, 1, 500.0, 1000.0, 0, 0, 1000.0);
+                 INSERT INTO changes (id, program_id, stream_id, detected_at, new_version_id, state,
+                     start_time, last_signal_time, last_delta)
+                   VALUES (1, 1, 1, 0, 1, 'confirmed', 1006.0, 1006.0, 5.0);
+                 INSERT INTO change_regions (change_id, class, start_time, end_time)
+                   VALUES (1, 'new', 1006.0, 1011.0);
+                 UPDATE clips SET change_id = 1;",
+            )
+            .unwrap();
+
+        prepare(&setup, clip).await.unwrap();
+
+        let end = editor_state(&setup.library, clip).unwrap().end.unwrap();
+        let ends: Vec<(f64, EndEdge)> = end.ends.iter().map(|end| (end.time, end.edge)).collect();
+        assert_eq!(ends, [(1_011.0, EndEdge::RegionEnds)]);
     }
 
     #[tokio::test]

@@ -111,7 +111,7 @@ from [roadmap.md](roadmap.md).
 | ID | Requirement | Pri | MS |
 | --- | --- | --- | --- |
 | FR-E1 | Prefetch candidate video and audio with margins on change detection. | M | 5 |
-| FR-E2 | Detect black and silence candidates, preferring overlaps; offer several and never pick silently. Offering the boundary a person wants comes before ranking it first: end candidates cover both edges of a silence, as a piece can close in silence. | M | 4 |
+| FR-E2 | Detect black and silence candidates, preferring overlaps; offer several and never pick silently. Offering the boundary a person wants comes before ranking it first: end candidates cover both edges of a silence, as a piece can close in silence, then the end of the changed region and both edges of a black with no silence, as pieces can meet without one. | M | 4 |
 | FR-E3 | Refine the period from matching black intervals one cycle apart. | M | 4 |
 | FR-E4 | Start points are keyframes taken from measured data; end points may be any frame. | M | 4 |
 | FR-E5 | Verify that a full-cycle cut lies wholly within the period its version was on air. | M | 4 |
