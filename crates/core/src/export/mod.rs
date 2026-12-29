@@ -14,7 +14,7 @@ pub use boundary::{
 };
 pub use info::sanitise_info;
 pub use naming::{
-    DEFAULT_SUFFIX, DEFAULT_TEMPLATE, ExportKind, ExportName, JstTime, NameError, NameParts,
+    DEFAULT_SUFFIX, DEFAULT_TEMPLATE, ExportKind, ExportName, LocalTime, NameError, NameParts,
     check_output_dir, check_template, given_name, render_name,
 };
 pub use nfo::{NfoParts, render_nfo};

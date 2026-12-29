@@ -29,3 +29,4 @@ pub mod settings;
 pub mod storage;
 pub mod summary;
 pub mod time;
+pub mod zone;

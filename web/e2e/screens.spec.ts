@@ -37,6 +37,23 @@ test('a setting is saved, applies, and goes back to its default', async ({ page 
   await expect(page.getByLabel('Requests in flight')).toHaveValue('4')
 })
 
+test('the time zone is saved by name, and a name that is none is refused', async ({ page }) => {
+  await page.goto('/settings')
+
+  await page.getByLabel('Time zone').fill('Asia/Tokyo')
+  await page.getByRole('button', { name: 'Save settings' }).click()
+  await expect(page.getByRole('main').getByRole('status')).toContainText('Saved.')
+  await page.reload()
+  await expect(page.getByLabel('Time zone')).toHaveValue('Asia/Tokyo')
+
+  await page.getByLabel('Time zone').fill('Mars/Olympus')
+  await page.getByRole('button', { name: 'Save settings' }).click()
+  await expect(page.getByRole('alert')).toContainText('timezone: a time zone such as Asia/Tokyo')
+
+  await page.getByRole('button', { name: 'Use the default for the time zone' }).click()
+  await expect(page.getByLabel('Time zone')).toHaveValue('UTC')
+})
+
 test('a value out of range is refused with the reason', async ({ page }) => {
   await page.goto('/settings')
 

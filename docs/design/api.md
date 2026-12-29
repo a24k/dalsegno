@@ -60,7 +60,8 @@ SSE events are `job.progress`, `stream.state`, `change.updated` (D-33). Each one
 the object the jobs, streams or changes list returns for that ID, sent when it is new or
 differs, within about a second. A `resync` event tells a page that fell behind to refetch, and
 opens each connection, so a page refetches whenever it connects. Its `data` is
-`{"version": ...}`, the version of the running service, which the Web UI shows on every screen.
+`{"version": ..., "timezone": ...}`: the version of the running service, which the Web UI shows on
+every screen, and the zone it shows times in (D-36). A new time zone sends every page a `resync`.
 The Web UI reconnects with a backoff from 1 s to 30 s.
 
 `POST /jobs` takes `{"kind": ...}` with `backfill` (`stream`, optional `hours` up to 120),
@@ -140,7 +141,7 @@ A bad `edge` is a `400`, and an edge without a current file a `404`.
 the `proposal` for a draft, the export `job` waiting or running for the clip, and whether a
 `library` and `plex` are set. The proposal holds the `kind` that shapes the name (`first_cycle`,
 `cycle` or `addition`), the `name` from the program's template, the `title`, `artist`, `date` and
-`description` tags (the date is the program's content date or else the name's date in Japan, and
+`description` tags (the date is the program's content date or else the name's date in the service's time zone, and
 a cycle without a program description says it is the whole loop, from when and how long), an
 addition's `poster_seconds`, the cut's `start` and `duration`, the
 `named_at` moment in Unix seconds, a cycle's `air` check (`from`, `until`, `passes`), a cycle's
@@ -166,7 +167,8 @@ the cut a `409`.
 `GET /settings` gives each operational setting with its `value`, the `default` from the file,
 environment or flags, and whether it is `overridden`, and the bootstrap values with secrets and
 the cookie file only as set or not. `PUT /settings` takes the keys to change, or null to drop an
-override, and applies them at once (D-24); a bootstrap key is refused as `bootstrap_setting`.
+override, and applies them at once (D-24): `concurrency`, `requests_per_second`, `daily_summary`
+(`HH:MM` or `off`) and `timezone` (an IANA name). A bootstrap key is refused as `bootstrap_setting`.
 
 `GET /doctor` runs the diagnostics in the service, and with `?stream=<id>` also resolves the
 stream's URL over each family and probes its formats. A failed probe says so, with the reason in
@@ -264,7 +266,7 @@ Each Web UI operation calls the same API, so it can be reproduced from the CLI.
 Every notification links to the relevant Web UI screen. It opens in bold with what happened
 and to which stream, then gives the details, then the link as words such as "Open change 7". A post about a change
 or a clip names it, as "Change 7 confirmed" or "Clip 5 exported", so it reads without the link.
-Deadlines are shown in Japan time with the hours left. The `slack` format marks this up in
+Deadlines are shown in the service's time zone (D-36) with the hours left. The `slack` format marks this up in
 mrkdwn and `ntfy` gets plain text. `mattermost` sends a short message saying it is from
 dalsegno and which stream it is about, and an attachment with what happened as its title
 (linked to the screen), the details, and the version; its colour is red for a lost gap or a
@@ -273,7 +275,7 @@ green otherwise, as for a dismissed change. A change first seen as audio that ma
 has no length yet, and says so instead of a number. An export posts when it ends: where the
 clip went, or that it waits in the work area, or why it failed (red), linked to the clip's
 export screen. When `daily_summary` is set, a summary goes
-out once a day at that time, or at start when the service starts later that day, with a line per stream that has not ended (state,
+out once a day at that time in the same zone, or at start when the service starts later that day, with a line per stream that has not ended (state,
 period, fragments to fill and lost) and the jobs that failed since the last one. An
 illustrative example, which is not a test oracle:
 

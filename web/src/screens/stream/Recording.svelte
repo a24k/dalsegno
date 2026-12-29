@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { ago, clock, gib, holes, inJapan, period } from '../../lib/format'
+  import { ago, clock, gib, holes, moment, period } from '../../lib/format'
+  import { live } from '../../lib/live.svelte'
   import type { Moment, Stream, TrackStorage } from '../../lib/types'
   import { StorageDetail } from './storage.svelte'
 
@@ -60,7 +61,7 @@
           <td>
             {#if track.first && track.last}
               {#if track.first.at !== null && track.last.at !== null}
-                <div>{inJapan(track.first.at)} to {inJapan(track.last.at)}</div>
+                <div>{moment(track.first.at, live.timezone)} to {moment(track.last.at, live.timezone)}</div>
               {/if}
               <div class="muted">Stream time {streamRange(track.first, track.last)}</div>
             {:else}

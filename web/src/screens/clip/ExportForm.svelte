@@ -7,7 +7,8 @@
     spaceText,
     type ExportForm,
   } from '../../lib/export'
-  import { clock, inJapan } from '../../lib/format'
+  import { clock, moment } from '../../lib/format'
+  import { live } from '../../lib/live.svelte'
   import type { ExportProposal } from '../../lib/types'
   import PosterFrame from './PosterFrame.svelte'
 
@@ -40,7 +41,7 @@
 <form {onsubmit}>
   <p>
     Length {clock(proposal.duration)}{#if off !== null}, {offText(off)}{/if}. The name refers to
-    {inJapan(proposal.named_at * 1000)}.
+    {moment(proposal.named_at * 1000, live.timezone)}.
   </p>
   <p class:muted={proposal.space.enough} role={proposal.space.enough ? undefined : 'alert'}>
     Disk: the export {spaceText(proposal.space)}.

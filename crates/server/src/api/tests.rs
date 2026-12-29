@@ -2,6 +2,7 @@ use super::*;
 use axum::body::{Body, to_bytes};
 use axum::http::Request;
 use chrono::NaiveTime;
+use chrono_tz::Tz;
 use dalsegno_app::acquisition::{AcquisitionOptions, IpPolicy};
 use dalsegno_app::fetch::FetchLimits;
 use dalsegno_app::settings::Operational;
@@ -24,6 +25,7 @@ fn services(library: &Library) -> Services {
     let base = Operational {
         limits: FetchLimits::default(),
         daily_summary: NaiveTime::from_hms_opt(9, 0, 0),
+        timezone: Tz::Asia__Tokyo,
     };
     let (settings, _) = LiveSettings::load(base, library.database()).unwrap();
     let acquisition = Acquisition::new(AcquisitionOptions {

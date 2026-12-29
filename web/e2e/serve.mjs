@@ -24,6 +24,7 @@ const inherited = Object.entries(process.env).filter(([name]) => !name.startsWit
 const env = {
   ...Object.fromEntries(inherited),
   HOME: data,
+  TZ: 'UTC',
   DALSEGNO_DATA: data,
   DALSEGNO_BIND: bind,
 }

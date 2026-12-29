@@ -250,7 +250,7 @@ thresholds, disk floor) start from there and can be overridden in a `settings` t
 API rejects any attempt to change a bootstrap key.
 
 Applied (2026-11-20): the operational keys are `concurrency` and `requests_per_second`, the
-request budget every stream and job shares, and `daily_summary`. A change applies at once, to
+request budget every stream and job shares, `daily_summary`, and since D-36 `timezone`. A change applies at once, to
 the requests that start from then on and to the next look at the schedule, and a null puts a key
 back to the value from the file, environment or flags. Other thresholds join the table when
 someone needs to change them.
@@ -390,3 +390,17 @@ keyframes about 5 s apart.
 
 What stays out of reach is a replacement shorter than about 20 s, and audio that returns in another
 edit. Take this up again if a stream has either.
+
+### D-36 One time zone for every time shown
+
+Times were stored in UTC and shown in Japan time, which suits one operator. A browser and a terminal
+could each use their own zone, but then a deadline on the screen would differ from the one in a
+notification, and from the name the export writes to the library.
+
+**Decision.** The service has one time zone, the operational setting `timezone` (an IANA name such as
+`Asia/Tokyo`), which starts from the `TZ` of its environment and is UTC without it. Export names, NFO
+dates, notifications, the daily summary's time, the Web UI and the CLI all use it, and each time
+carries the zone's abbreviation or offset. The Web UI learns it from the `resync` event, which is sent
+again when the setting changes. Changing it changes the names of later exports only. A daily summary
+due at a time that a change of clocks skips goes out as long after the change, and one due at a time
+that comes twice goes out the first time.
