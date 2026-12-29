@@ -6,6 +6,7 @@ use dalsegno_app::acquisition::video_id_of;
 use dalsegno_app::doctor::DoctorReport;
 use dalsegno_app::probe::ProbeReport;
 use dalsegno_app::remote::ApiClient;
+use dalsegno_app::storage::size_text;
 use serde_json::{Map, Value, json};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -42,6 +43,24 @@ pub(crate) fn stream_line(row: &Value) -> String {
         count("open_fragments"),
         count("lost_fragments"),
         text(row, "title"),
+    )
+}
+
+/// A stream's line, then one for what it has on disk.
+fn status_lines(row: &Value) -> String {
+    let storage = &row["storage"];
+    let bytes = |part: &str| -> u64 {
+        rows(&storage["tracks"])
+            .iter()
+            .filter_map(|track| track[part]["bytes"].as_u64())
+            .sum()
+    };
+    format!(
+        "{}  {} on disk: {} held, {} removed by the next sweep\n",
+        stream_line(row),
+        size_text(storage["total"]["bytes"].as_u64().unwrap_or(0)),
+        size_text(bytes("held")),
+        size_text(bytes("removable")),
     )
 }
 
@@ -113,10 +132,14 @@ pub(crate) fn print_rows(
     Ok(())
 }
 
-/// Shows the streams.
+/// Shows the streams, each with its `storage`.
 pub(crate) async fn status(client: &ApiClient, json: bool) -> anyhow::Result<()> {
-    let data = client.get(&format!("/streams{PAGE}")).await?;
-    print_rows(json, &data, stream_line)
+    let mut data = client.get(&format!("/streams{PAGE}")).await?;
+    for row in data.as_array_mut().into_iter().flatten() {
+        let path = format!("/streams/{}/storage", row["id"]);
+        row["storage"] = client.get(&path).await?;
+    }
+    print_rows(json, &data, status_lines)
 }
 
 /// Shows the newest jobs.
@@ -377,6 +400,25 @@ mod tests {
         assert_eq!(
             stream_line(&row),
             "1 abcDEF123_- error (offline), 42244.7 s, next sq 7, 12 to fill, 0 lost: Example TV\n"
+        );
+    }
+
+    #[test]
+    fn a_status_adds_what_the_stream_has_on_disk() {
+        const GIB: u64 = 1024 * 1024 * 1024;
+        let track = |held: u64, removable: u64| json!({ "held": { "bytes": held }, "removable": { "bytes": removable } });
+        let row = json!({
+            "id": 1,
+            "storage": {
+                "total": { "bytes": 20 * GIB },
+                "tracks": [track(GIB, 0), track(2 * GIB, GIB / 2)],
+            },
+        });
+
+        assert!(
+            status_lines(&row).ends_with(
+                "\n  20.0 GiB on disk: 3.0 GiB held, 512 MiB removed by the next sweep\n"
+            )
         );
     }
 

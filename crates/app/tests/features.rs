@@ -329,7 +329,7 @@ fn sweep_removes_expired_fragments_with_their_files() {
 
     let report = sweep(&mut library.database, &library.store, NOW).unwrap();
 
-    assert_eq!(report.expired, 2);
+    assert_eq!((report.expired, report.bytes), (2, 3 + 6));
     assert!(!library.store.contains(library.stream.id, AUDIO, 1));
     assert!(library.store.contains(library.stream.id, AUDIO, 2));
     assert!(!library.store.contains(library.stream.id, VIDEO, 2));
@@ -350,6 +350,7 @@ fn sweep_repairs_rows_without_files_and_files_without_rows() {
     let report = sweep(&mut library.database, &library.store, NOW).unwrap();
 
     assert_eq!((report.repaired, report.orphans), (1, 1));
+    assert_eq!(report.bytes, b"orphan".len() as u64);
     assert!(library.store.contains(library.stream.id, AUDIO, 1));
     assert!(!library.store.contains(library.stream.id, AUDIO, 3));
     let rows = library

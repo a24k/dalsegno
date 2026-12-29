@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { ago, clock, dvrClock, holes, moment, percent, period, timeLeft } from './format'
+import { ago, clock, dvrClock, gib, holes, moment, percent, period, timeLeft } from './format'
 
 // 2026-11-04 13:00 UTC, which is 22:00 in Japan.
 const DEADLINE = Date.UTC(2026, 10, 4, 13, 0)
@@ -112,5 +112,12 @@ describe('clock', () => {
 
   test('rounds to the second and never goes below zero', () => {
     expect([59.6, -3].map(clock)).toEqual(['0:01:00', '0:00:00'])
+  })
+})
+
+describe('gib', () => {
+  test('reads in GiB, or in MiB below one', () => {
+    expect(gib(1.25 * 1024 ** 3)).toBe('1.3 GiB')
+    expect(gib(1_806_496)).toBe('2 MiB')
   })
 })

@@ -4,6 +4,7 @@ use crate::api::{
     ApiError, ApiState, Envelope, Paging, changes_json, ok, store_error, stream_json, with_database,
 };
 use crate::operations::{invalid, parse_body};
+use crate::runner::now_ms;
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
@@ -12,6 +13,8 @@ use dalsegno_app::acquisition::video_id_of;
 use dalsegno_app::catalog::{check_program, has_control};
 use dalsegno_app::error::AcquireError;
 use dalsegno_app::export::{DEFAULT_SUFFIX, DEFAULT_TEMPLATE, NewProgram};
+use dalsegno_app::history::storage_history;
+use dalsegno_app::storage::storage_of;
 use dalsegno_store::database::Database;
 use dalsegno_store::programs::ProgramRow;
 use dalsegno_store::status::{Listing, VersionStatus};
@@ -133,6 +136,33 @@ pub(crate) fn program_with_streams(
 fn stream_body(database: &Database, id: i64) -> Result<Value, ApiError> {
     let stream = database.stream_status(id).map_err(store_error)?;
     Ok(stream_json(&stream.ok_or_else(ApiError::not_found)?))
+}
+
+/// Shows what a stream has on disk. It reads every row of the stream's fragments, so it is apart
+/// from the stream itself, which live updates read each second.
+pub(crate) async fn stream_storage(
+    State(state): State<ApiState>,
+    Path(id): Path<i64>,
+) -> Result<Json<Envelope>, ApiError> {
+    with_database(&state.database, move |database| {
+        let storage = storage_of(database, id, now_ms())?;
+        Ok(ok(json!(storage)))
+    })
+    .await
+}
+
+/// Lists what each sweep since the stream was registered left of it, newest first.
+pub(crate) async fn stream_storage_samples(
+    State(state): State<ApiState>,
+    Path(id): Path<i64>,
+    Query(paging): Query<Paging>,
+) -> Result<Json<Envelope>, ApiError> {
+    with_database(&state.database, move |database| {
+        let (total, samples) = storage_history(database, id, paging.limit(), paging.offset())?;
+        let items = samples.iter().map(|sample| json!(sample)).collect();
+        Ok(paging.envelope(total, items))
+    })
+    .await
 }
 
 /// Registers a stream, which waits for the probe and so can take minutes.
@@ -349,9 +379,13 @@ pub(crate) async fn list_program_changes(
 #[cfg(test)]
 mod tests {
     use crate::api::tests::{Fixture, fixture, get_json, send_body};
+    use crate::runner::now_ms;
     use axum::http::StatusCode;
     use dalsegno_app::fetch::lock;
     use dalsegno_store::changes::NewVersion;
+    use dalsegno_store::fragments::FragmentRow;
+    use dalsegno_store::samples::{SweepRecord, TrackSample};
+    use dalsegno_store::usage::Amount;
     use serde_json::{Value, json};
 
     fn program_body() -> Value {
@@ -382,6 +416,83 @@ mod tests {
 
         assert_eq!(before["data"]["program_id"], Value::Null);
         assert_eq!(after["data"]["program_id"], program);
+    }
+
+    #[tokio::test]
+    async fn a_stream_lists_what_each_sweep_left() {
+        let fixture = fixture();
+        let bytes = |bytes| Amount {
+            fragments: 1,
+            bytes,
+        };
+        let sweep = |at, free| SweepRecord {
+            at,
+            removed: bytes(7),
+            free,
+        };
+        let track = TrackSample {
+            itag: 140,
+            held: bytes(30),
+            version_only: bytes(20),
+            unheld: bytes(5),
+        };
+        {
+            let mut database = lock(&fixture.state.database).unwrap();
+            let now = now_ms();
+            database
+                .record_sweep(&sweep(now, Some(900)), &[(fixture.stream, track)])
+                .unwrap();
+            database.record_sweep(&sweep(now + 1, None), &[]).unwrap();
+        }
+
+        let uri = format!("/api/v1/streams/{}/storage/samples", fixture.stream);
+        let (status, body) = get_json(&fixture, &uri).await;
+        let (_, second) = get_json(&fixture, &format!("{uri}?limit=1&page=2")).await;
+        let (missing, _) = get_json(&fixture, "/api/v1/streams/99/storage/samples").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["meta"]["total"], 2);
+        assert_eq!(body["data"][0]["free"], Value::Null);
+        assert_eq!(body["data"][0]["tracks"], json!([]));
+        let first = &second["data"][0];
+        assert_eq!(
+            (&first["free"], &first["removed"]["bytes"]),
+            (&json!(900), &json!(7))
+        );
+        assert_eq!(first["tracks"][0]["version_only"]["bytes"], 20);
+        assert_eq!(missing, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn a_stream_shows_what_it_has_on_disk() {
+        let fixture = fixture();
+        let uri = format!("/api/v1/streams/{}/storage", fixture.stream);
+        lock(&fixture.state.database)
+            .unwrap()
+            .put_fragment(&FragmentRow {
+                stream_id: fixture.stream,
+                itag: 140,
+                sq: 7,
+                stream_time: 35.0,
+                duration: 5.0,
+                size: 100,
+                fetched_at: now_ms(),
+            })
+            .unwrap();
+
+        let (status, body) = get_json(&fixture, &uri).await;
+        let (missing, _) = get_json(&fixture, "/api/v1/streams/99/storage").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["data"]["total"]["bytes"], 100);
+        let track = &body["data"]["tracks"][0];
+        assert_eq!(
+            (&track["itag"], &track["kind"]),
+            (&json!(140), &json!("audio"))
+        );
+        assert_eq!(track["first"], json!({ "sq": 7, "time": 35.0, "at": null }));
+        assert_eq!(track["recent"], json!({ "fragments": 1, "bytes": 100 }));
+        assert_eq!(missing, StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

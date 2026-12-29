@@ -24,6 +24,10 @@
   --ok-bg: #e7f4ea;
   --busy: #1f5fbf;
   --busy-bg: #e8f0fb;
+  /* The layers of a chart, told apart by colour-blind eyes too. */
+  --chart-1: #257de0;
+  --chart-2: #f47230;
+  --chart-3: #00b894;
 
   /* Spacing */
   --space-1: 0.25rem;
@@ -72,6 +76,9 @@
     --ok-bg: #16301e;
     --busy: #7fb0ff;
     --busy-bg: #18263b;
+    --chart-1: #338ced;
+    --chart-2: #e76624;
+    --chart-3: #00a888;
   }
 }
 

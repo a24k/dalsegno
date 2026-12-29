@@ -15,7 +15,7 @@ use crate::fetch::{
 use crate::follow::{FollowEnd, FollowPolicy, follow};
 use crate::monitor::{MonitorReport, run_pass};
 use crate::probe::{ProbeReport, ProbeTools, probe_stream};
-use crate::retention::{SweepReport, sweep};
+use crate::retention::SweepReport;
 use crate::schedule::{Priority, Requests, Scheduler};
 use crate::session::{Clock, Session, system_clock};
 pub use dalsegno_core::stream::IpPolicy;
@@ -119,11 +119,11 @@ impl Library {
         .map_err(|_| AcquireError::Task)?
     }
 
-    /// Removes what retention allows.
+    /// Removes what retention allows, and records what that left on disk.
     pub async fn sweep(&self) -> Result<SweepReport, AcquireError> {
         let library = self.clone();
         let now = system_clock()() as i64 * MILLIS_PER_SECOND;
-        spawn_blocking(move || sweep(&mut *lock(&library.database)?, &library.store, now))
+        spawn_blocking(move || library.sweep_at(now))
             .await
             .map_err(|_| AcquireError::Task)?
     }

@@ -51,8 +51,7 @@ impl Service {
     async fn run_job(self, job: JobRow) -> Result<(), String> {
         let kind = job.job.kind.as_str();
         if kind == SWEEP {
-            let report = self.library.sweep().await;
-            return report.map(drop).map_err(|error| error.to_string());
+            return self.sweep(job.id).await;
         }
         let invalid = || format!("the target of job {} is not valid", job.id);
         if kind == FETCH {
@@ -98,6 +97,18 @@ impl Service {
 }
 
 impl Service {
+    /// Sweeps, and posts at once when that failed.
+    async fn sweep(&self, job: i64) -> Result<(), String> {
+        let done = self.library.sweep().await;
+        done.map(drop).map_err(|error| {
+            let why = error.to_string();
+            if let Err(error) = self.library.post_failed_sweep(job, &why) {
+                tracing::warn!(job, %error, "the failed sweep's post was not queued");
+            }
+            why
+        })
+    }
+
     /// Exports a clip, recording how far it has come on the job, and posts how it ended.
     async fn export(&self, job: i64, target: ExportTarget) -> Result<(), String> {
         let tools = find_tools().map_err(|error| error.to_string())?;
@@ -308,4 +319,55 @@ pub async fn serve(config: &Config, policy: IpPolicy, limits: FetchLimits) -> an
         notices.await?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use api::tests::fixture;
+    use dalsegno_app::fetch::lock;
+    use dalsegno_store::jobs::{JobClass, NewJob};
+    use dalsegno_store::notifications::Notification;
+
+    /// Runs a sweep as a job, and returns how it ended and what is waiting to be posted.
+    async fn swept(prepare: &str) -> (Result<(), String>, Vec<Notification>) {
+        let fixture = fixture();
+        let service = Service {
+            acquisition: fixture.state.services.acquisition.clone(),
+            library: fixture.state.library.clone(),
+            destination: None,
+            settings: fixture.state.services.settings.clone(),
+        };
+        let job = {
+            let database = lock(&fixture.state.database).unwrap();
+            let sweep = NewJob {
+                kind: SWEEP.to_string(),
+                class: JobClass::Cpu,
+                target: "{}".to_string(),
+            };
+            let id = database.enqueue_job(&sweep, 0).unwrap();
+            database.connection().execute_batch(prepare).unwrap();
+            database.job(id).unwrap().unwrap()
+        };
+        let done = service.run_job(job).await;
+        let database = lock(&fixture.state.database).unwrap();
+        (done, database.pending_notifications(10).unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_sweep_that_fails_is_posted_at_once() {
+        let (done, posts) = swept("DROP TABLE storage_samples; DROP TABLE sweeps;").await;
+
+        let why = done.unwrap_err();
+        assert_eq!(posts.len(), 1);
+        assert_eq!(posts[0].subject, "sweep:1:failed");
+        assert!(why.contains("sweeps"), "{why}");
+    }
+
+    #[tokio::test]
+    async fn a_sweep_that_succeeds_posts_nothing() {
+        let (done, posts) = swept("").await;
+
+        assert_eq!((done, posts), (Ok(()), vec![]));
+    }
 }
