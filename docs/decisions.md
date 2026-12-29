@@ -404,3 +404,14 @@ carries the zone's abbreviation or offset. The Web UI learns it from the `resync
 again when the setting changes. Changing it changes the names of later exports only. A daily summary
 due at a time that a change of clocks skips goes out as long after the change, and one due at a time
 that comes twice goes out the first time.
+
+### D-37 What 1.x keeps compatible
+
+After 1.0 an update should not break a running install, but nothing said what counts as breaking.
+
+**Decision.** [Compatibility](compatibility.md) states it for the database, configuration, API, CLI,
+exports and image. Additions are free, and a removal needs a major version, except that a
+configuration key may go after at least one minor release in which it still works with a warning.
+Migrations only go forward, so the way back over one is a backup, not a downgrade. The release notes
+announce each deprecation and schema change. A change YouTube forces, or a security fix, may break the
+promise, and then says so first.

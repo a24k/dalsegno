@@ -103,6 +103,7 @@ machine-readable output.
 
 ## Documentation
 
+- [Compatibility](docs/compatibility.md): what an update within 1.x keeps working.
 - [Requirements](docs/requirements.md): goals, non-goals and what each milestone delivers.
 - [Roadmap](docs/roadmap.md): milestones and their exit criteria.
 - [Decisions](docs/decisions.md): where the design departs from the brief, and why.

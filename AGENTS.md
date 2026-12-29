@@ -22,6 +22,8 @@ from the issues of the current milestone.
   Renovate names its own.
 - **Releases follow D-32.** Merging a change of the version in `Cargo.toml` tags and publishes it,
   except `-rc.0`, so raise it only to release. A milestone's run happens on a `-rc.N` first.
+- **1.x stays compatible** ([compatibility](docs/compatibility.md), D-37). A pull request that
+  changes the schema or deprecates a key or option says so, for the release notes.
 
 ## Web UI
 
