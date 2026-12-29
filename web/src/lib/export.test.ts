@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import {
   blockers,
-  gib,
   spaceText,
   exportBody,
   formFromProposal,
@@ -168,9 +167,7 @@ describe('disk space', () => {
     space: { needed: 50 * 1024 ** 3, free: 40 * 1024 ** 3, reserve: 10 * 1024 ** 3, enough: false },
   }
 
-  test('reads in GiB', () => {
-    expect(gib(1.25 * 1024 ** 3)).toBe('1.3 GiB')
-    expect(gib(1_806_496)).toBe('2 MiB')
+  test('says what is needed, kept and free', () => {
     expect(spaceText(SHORT.space)).toBe(
       'needs about 50.0 GiB and keeps 10.0 GiB for recording, with 40.0 GiB free',
     )

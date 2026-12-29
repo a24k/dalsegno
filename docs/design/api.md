@@ -23,6 +23,7 @@
 | Register stream | `POST /streams` | `dalsegno add <id>` |
 | List streams | `GET /streams` | `dalsegno status` |
 | Stream detail, edit | `GET`, `PATCH /streams/{id}` | `dalsegno set --stream` |
+| Disk usage | `GET /streams/{id}/storage` | `dalsegno status` |
 | Start, stop | `POST /streams/{id}/start`, `/stop` | `dalsegno start`, `stop` |
 | Link to program | `POST /streams/{id}/link` | `dalsegno link <id> <program>` |
 | List, create programs | `GET`, `POST /programs` | `dalsegno programs`, `program` |
@@ -44,6 +45,16 @@
 | Settings | `GET`, `PUT /settings` | `dalsegno set` |
 | Diagnostics | `GET /doctor` | `dalsegno doctor` |
 | Events | `GET /events` (SSE) | n/a |
+
+`GET /streams/{id}/storage` gives what a stream has on disk: the `total` (`fragments` and `bytes`)
+and its `tracks`, the audio and the video first, stored or not. Each has its `itag`, its `kind`
+(`audio`, `video`, or `other` for a format fetched by hand), its `format` in words or null for an
+itag the service does not know, and its `first` and `last` stored fragment as `sq`, stream `time`
+and wall clock `at` (null before the stream is followed). Its own `total` is split by what keeps a
+fragment: `held` by a live hold (D-11, D-12), `recent` by nothing but the 14 days of audio, and
+`removable` by nothing, so that the next sweep may remove it. The sizes are added up from the
+`fragments` rows, so the call reads no files, but it reads every row of the stream, so live
+updates leave it out and the Web UI asks once a minute.
 
 SSE events are `job.progress`, `stream.state`, `change.updated` (D-33). Each one's `data` is
 the object the jobs, streams or changes list returns for that ID, sent when it is new or
@@ -223,7 +234,9 @@ fetch and the build, weighted by their expected time.
 A stream shows its holes as fragments, of every format: `open_fragments` are in gaps still to be
 filled, and `lost_fragments` in gaps that left the DVR first, which stay holes. `status` shows them
 as `12 to fill, 0 lost`. A new or restarted stream has fragments to fill until backfill catches
-up, and a lost fragment is one the recording will never have.
+up, and a lost fragment is one the recording will never have. `status` also gives each stream's size
+on disk, what holds keep of it and what the next sweep removes, and with `--json` the whole of
+`storage`.
 
 Offline commands read files and never need the service (FR-N11). Passing `--env` selects
 offline mode; otherwise `scan` and `diff` call the API (`diff` then takes a change instead):

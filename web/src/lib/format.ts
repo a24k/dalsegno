@@ -115,3 +115,11 @@ export function period(seconds: number | null): string {
 export function holes(open: number, lost: number): string {
   return `${open} to fill, ${lost} lost`
 }
+
+const GIB = 1024 ** 3
+const MIB = 1024 ** 2
+
+/** A size in GiB to one decimal, or in whole MiB below a GiB. */
+export function gib(bytes: number): string {
+  return bytes < GIB ? `${Math.round(bytes / MIB)} MiB` : `${(bytes / GIB).toFixed(1)} GiB`
+}

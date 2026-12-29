@@ -73,6 +73,50 @@ pub fn video_candidates(formats: &[FormatInfo]) -> Vec<&FormatInfo> {
     candidates
 }
 
+/// Names what YouTube serves under an itag, for the ones this program meets. The stream's own list
+/// is read at registration only, so this is what can be said of a stored track later.
+pub fn describe_itag(itag: u32) -> Option<&'static str> {
+    Some(match itag {
+        139 => "HE-AAC 48 kbit/s",
+        140 => "AAC 128 kbit/s",
+        141 => "AAC 256 kbit/s",
+        249 => "Opus 50 kbit/s",
+        250 => "Opus 70 kbit/s",
+        251 => "Opus 160 kbit/s",
+        160 => "H.264 144p",
+        133 => "H.264 240p",
+        134 => "H.264 360p",
+        135 => "H.264 480p",
+        136 => "H.264 720p",
+        137 => "H.264 1080p",
+        264 => "H.264 1440p",
+        266 => "H.264 2160p",
+        298 => "H.264 720p60",
+        299 => "H.264 1080p60",
+        278 => "VP9 144p",
+        242 => "VP9 240p",
+        243 => "VP9 360p",
+        244 => "VP9 480p",
+        247 => "VP9 720p",
+        248 => "VP9 1080p",
+        271 => "VP9 1440p",
+        313 => "VP9 2160p",
+        302 => "VP9 720p60",
+        303 => "VP9 1080p60",
+        308 => "VP9 1440p60",
+        315 => "VP9 2160p60",
+        394 => "AV1 144p",
+        395 => "AV1 240p",
+        396 => "AV1 360p",
+        397 => "AV1 480p",
+        398 => "AV1 720p",
+        399 => "AV1 1080p",
+        400 => "AV1 1440p",
+        401 => "AV1 2160p",
+        _ => return None,
+    })
+}
+
 fn compare_optional(a: Option<f64>, b: Option<f64>) -> Ordering {
     a.unwrap_or(0.0).total_cmp(&b.unwrap_or(0.0))
 }
@@ -109,6 +153,13 @@ mod tests {
 
     fn itags(candidates: &[&FormatInfo]) -> Vec<u32> {
         candidates.iter().map(|format| format.itag).collect()
+    }
+
+    #[test]
+    fn a_known_itag_has_a_name_and_another_has_none() {
+        assert_eq!(describe_itag(140), Some("AAC 128 kbit/s"));
+        assert_eq!(describe_itag(248), Some("VP9 1080p"));
+        assert_eq!(describe_itag(1), None);
     }
 
     #[test]

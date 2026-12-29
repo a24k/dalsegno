@@ -26,5 +26,6 @@ pub mod retention;
 pub mod schedule;
 pub mod session;
 pub mod settings;
+pub mod storage;
 pub mod summary;
 pub mod time;

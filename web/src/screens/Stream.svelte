@@ -7,6 +7,7 @@
   import { StreamDetail } from './stream/detail.svelte'
   import History from './stream/History.svelte'
   import KnownMaterial from './stream/KnownMaterial.svelte'
+  import Recording from './stream/Recording.svelte'
   import ProgramSection from './stream/ProgramSection.svelte'
   import TitleForm from './stream/TitleForm.svelte'
 
@@ -38,6 +39,7 @@
     <div class="actions">
       <StreamControls {stream} {feedback} changed={(next) => void detail.show(next)} />
     </div>
+    <Recording {stream} now={clock.now} />
   </section>
   <section aria-labelledby="title-heading">
     <h2 id="title-heading">Title</h2>

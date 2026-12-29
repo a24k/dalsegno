@@ -20,6 +20,17 @@ async function exportAndConfirm(page: Page) {
   await expect(page.getByText(/Example TV\//)).toBeVisible()
 }
 
+test('a stream shows what is recorded and what it takes on disk', async ({ page }) => {
+  await page.goto('/streams/1')
+  const state = page.getByRole('region', { name: 'State' })
+
+  await expect(state.getByText('60.0 s')).toBeVisible()
+  const video = state.getByRole('row', { name: /Video \(itag 248, VP9 1080p\)/ })
+  await expect(video).toContainText('Stream time 0:04:00 to 0:20:00')
+  await expect(video).toContainText('JST')
+  await expect(state.getByRole('row', { name: /Audio \(itag 251/ })).toBeVisible()
+})
+
 test('an addition goes from its change to the library and Plex', async ({ page }) => {
   test.setTimeout(3 * SERVICE_WORK)
   // The change's notification links here.

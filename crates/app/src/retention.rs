@@ -11,6 +11,12 @@ use std::time::{Duration, SystemTime};
 
 const DAY_MS: i64 = 24 * 3600 * 1000;
 const AUDIO_RETENTION_DAYS: i64 = 14;
+
+/// Audio fetched before this moment is past base retention at `now`.
+pub(crate) fn audio_cutoff(now: i64) -> i64 {
+    now - AUDIO_RETENTION_DAYS * DAY_MS
+}
+
 const SWEEP_BATCH: u32 = 1_000;
 /// A younger file may belong to a running fetch, which adds the row after the file.
 const UNTRACKED_FILE_AGE: Duration = Duration::from_secs(3600);
@@ -47,7 +53,7 @@ fn remove_expired(
     now: i64,
     report: &mut SweepReport,
 ) -> Result<(), AcquireError> {
-    let cutoff = now - AUDIO_RETENTION_DAYS * DAY_MS;
+    let cutoff = audio_cutoff(now);
     let mut after = None;
     loop {
         let batch = database.sweep_candidates(cutoff, now, after, SWEEP_BATCH)?;

@@ -92,7 +92,7 @@ wait in the database.
 | --- | --- |
 | `serve` | Run the service. |
 | `add`, `start`, `stop` | Register a stream, and start or stop following it. |
-| `status`, `jobs`, `changes` | Show what the running service is doing. |
+| `status`, `jobs`, `changes` | Show what the running service is doing, with what each stream has on disk. |
 | `doctor` | Check tools, the IPv6 route and URL resolution for a stream. |
 | `clip`, `refine`, `export` | Shape a clip, see where its edges could go, then build its folder and move it into the library. |
 | `envelope`, `period`, `scan`, `diff` | Analyse files offline. |

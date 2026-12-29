@@ -8,11 +8,48 @@ export interface Stream {
   state: 'registered' | 'backfilling' | 'recording' | 'paused' | 'error' | 'ended'
   state_reason: string | null
   period: number | null
+  /** Seconds. */
+  fragment_len: number
   follow_sq: number | null
   last_fetch_at: number | null
   open_fragments: number
   lost_fragments: number
   program_id: number | null
+}
+
+/** A number of fragments and their size. */
+export interface Stored {
+  fragments: number
+  bytes: number
+}
+
+/** Where a stored fragment starts: stream seconds, and the wall clock once it is known. */
+export interface Moment {
+  sq: number
+  time: number
+  at: number | null
+}
+
+/** One track on disk. `held`, `recent` and `removable` add up to `total`. */
+export interface TrackStorage {
+  itag: number
+  kind: 'audio' | 'video' | 'other'
+  format: string | null
+  first: Moment | null
+  last: Moment | null
+  total: Stored
+  /** Kept by a version, or by a change or clip that is open or was until lately. */
+  held: Stored
+  /** Kept only because audio is kept for its first days. */
+  recent: Stored
+  /** What the next sweep may remove. */
+  removable: Stored
+}
+
+/** What `GET /streams/{id}/storage` answers. */
+export interface StreamStorage {
+  total: Stored
+  tracks: TrackStorage[]
 }
 
 /** A program, the thing a stream loops through. */

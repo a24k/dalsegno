@@ -14,3 +14,4 @@ pub mod retention;
 pub mod settings;
 pub mod status;
 pub mod streams;
+pub mod usage;
