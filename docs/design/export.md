@@ -97,7 +97,7 @@ streams present, and the codecs unchanged.
 `core::naming` renders the program's template and validates the result (see
 [Security](architecture.md#security)).
 
-Datetimes come from stream time through the latest `head_samples` row, in JST.
+Datetimes come from stream time through the latest `head_samples` row, in the service's time zone (D-36).
 
 | Kind | Default | Datetime |
 | --- | --- | --- |
@@ -125,7 +125,7 @@ The container is mp4 rather than mkv because Plex does not read embedded metadat
 - `info.json`: built from an allowlist, so unknown new yt-dlp keys cannot leak.
 - `.nfo`: Plex reads the mp4's tags only when it first adds the item, so the library uses the
   NFO agent. `title` is the `title` tag, `sorttitle` is `<premiered> <title>`, `premiered` and
-  `year` are the JST date of the moment the name refers to, `plot` is the `description` tag,
+  `year` are the date, in the same zone, of the moment the name refers to, `plot` is the `description` tag,
   `director` the `artist` tag, `runtime` the length in whole minutes (at least 1), and
   `uniqueid` (`type="dalsegno"`) is `<video id>-<first fragment>`. Empty values are left out.
 

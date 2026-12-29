@@ -73,7 +73,8 @@ the environment or the command line only.
 | `DALSEGNO_WEBHOOK` | none | Notification webhook. It can embed a secret, so it is never logged. |
 | `DALSEGNO_WEBHOOK_FORMAT` | `slack` | `slack`, `mattermost` (attachments) or `ntfy` (plain text). |
 | `DALSEGNO_PUBLIC_URL` | none | Base of the links in notifications. |
-| `DALSEGNO_DAILY_SUMMARY` | off | Time of a daily summary, `HH:MM` in Japan time. |
+| `DALSEGNO_DAILY_SUMMARY` | off | Time of a daily summary, `HH:MM` in the time zone below. |
+| `TZ` | `UTC` | Time zone of export names, notifications and every time shown, such as `Asia/Tokyo`. No prefix and no file key; the settings screen can change it. |
 | `DALSEGNO_LIBRARY_MODE` | `640` | Octal mode of exported files in the library. |
 | `DALSEGNO_LIBRARY_OWNER` | none | `uid:gid` of exported files, when they must differ from the service's. Needs root with the capabilities in `compose.example.yaml`. |
 | `DALSEGNO_PLEX_URL`, `DALSEGNO_PLEX_TOKEN`, `DALSEGNO_PLEX_SECTION` | none | Optional: a Plex server and library section to ask for a scan after publishing. All three are needed. |

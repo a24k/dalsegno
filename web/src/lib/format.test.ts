@@ -1,35 +1,48 @@
 import { describe, expect, test } from 'vitest'
-import { ago, clock, dvrClock, holes, inJapan, percent, period, timeLeft } from './format'
+import { ago, clock, dvrClock, holes, moment, percent, period, timeLeft } from './format'
 
 // 2026-11-04 13:00 UTC, which is 22:00 in Japan.
 const DEADLINE = Date.UTC(2026, 10, 4, 13, 0)
 const HOUR = 3_600_000
 
-describe('inJapan', () => {
-  test('gives the moment in Japan time', () => {
-    expect(inJapan(DEADLINE)).toBe('11/04 22:00 JST')
+const ZONE = 'Asia/Tokyo'
+
+describe('moment', () => {
+  test('gives the moment in the zone, with its abbreviation or its offset', () => {
+    expect(moment(DEADLINE, ZONE)).toBe('11/04 22:00 JST')
+    expect(moment(DEADLINE, 'UTC')).toBe('11/04 13:00 UTC')
+    expect(moment(DEADLINE, 'Europe/Paris')).toBe('11/04 14:00 CET')
+    expect(moment(DEADLINE, 'America/Sao_Paulo')).toBe('11/04 10:00 GMT-3')
+  })
+
+  test('follows summer time and writes midnight as 00', () => {
+    expect(moment(Date.UTC(2026, 6, 1, 4), 'America/New_York')).toBe('07/01 00:00 EDT')
+  })
+
+  test('gives UTC for a zone the browser does not know', () => {
+    expect(moment(DEADLINE, 'Mars/Olympus')).toBe('11/04 13:00 UTC')
   })
 })
 
 describe('timeLeft', () => {
   test('says there is no deadline while the version is on air', () => {
-    expect(timeLeft(null, DEADLINE)).toBe('No deadline while it is on air')
+    expect(timeLeft(null, DEADLINE, ZONE)).toBe('No deadline while it is on air')
   })
 
   test('gives whole hours and the deadline', () => {
-    expect(timeLeft(DEADLINE, DEADLINE - 48.5 * HOUR)).toBe(
+    expect(timeLeft(DEADLINE, DEADLINE - 48.5 * HOUR, ZONE)).toBe(
       '48 hours left, export by 11/04 22:00 JST',
     )
   })
 
   test('gives minutes in the last hour', () => {
-    expect(timeLeft(DEADLINE, DEADLINE - 0.25 * HOUR)).toBe(
+    expect(timeLeft(DEADLINE, DEADLINE - 0.25 * HOUR, ZONE)).toBe(
       '15 min left, export by 11/04 22:00 JST',
     )
   })
 
   test('says when the deadline has passed', () => {
-    expect(timeLeft(DEADLINE, DEADLINE + 1)).toBe('Past the deadline of 11/04 22:00 JST')
+    expect(timeLeft(DEADLINE, DEADLINE + 1, ZONE)).toBe('Past the deadline of 11/04 22:00 JST')
   })
 })
 
@@ -61,32 +74,32 @@ describe('numbers', () => {
 
 describe('dvrClock', () => {
   test('gives the deadline of the removed parts, their length and the hours left', () => {
-    expect(dvrClock(DEADLINE, DEADLINE - 5.5 * HOUR, 754)).toBe(
+    expect(dvrClock(DEADLINE, DEADLINE - 5.5 * HOUR, 754, ZONE)).toBe(
       "Export the old version's removed parts (0:12:34) by 11/04 22:00 JST (5 hours left)",
     )
   })
 
   test('gives the minutes left in the last hour', () => {
-    expect(dvrClock(DEADLINE, DEADLINE - 20 * 60_000, 754)).toBe(
+    expect(dvrClock(DEADLINE, DEADLINE - 20 * 60_000, 754, ZONE)).toBe(
       "Export the old version's removed parts (0:12:34) by 11/04 22:00 JST (20 min left)",
     )
   })
 
   test('speaks of the old version while nothing says what it lost', () => {
-    expect(dvrClock(DEADLINE, DEADLINE - 5.5 * HOUR, null)).toBe(
+    expect(dvrClock(DEADLINE, DEADLINE - 5.5 * HOUR, null, ZONE)).toBe(
       'Export the old version by 11/04 22:00 JST (5 hours left)',
     )
   })
 
   test('says so once the deadline has passed', () => {
-    expect(dvrClock(DEADLINE, DEADLINE, 754)).toBe(
+    expect(dvrClock(DEADLINE, DEADLINE, 754, ZONE)).toBe(
       "The DVR deadline of the old version's removed parts (0:12:34) has passed",
     )
-    expect(dvrClock(DEADLINE, DEADLINE, null)).toBe('The DVR deadline has passed')
+    expect(dvrClock(DEADLINE, DEADLINE, null, ZONE)).toBe('The DVR deadline has passed')
   })
 
   test('says the deadline binds nothing when the old version lost nothing', () => {
-    expect(dvrClock(DEADLINE, DEADLINE - HOUR, 0)).toBe(
+    expect(dvrClock(DEADLINE, DEADLINE - HOUR, 0, ZONE)).toBe(
       'The old version lost nothing that is still to be exported, so its DVR deadline binds nothing',
     )
   })

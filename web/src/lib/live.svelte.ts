@@ -2,16 +2,21 @@
 // it mounts and again on each resync, and applies events in between.
 
 import { connect, createHub, type Topic } from './events'
+import { DEFAULT_ZONE } from './format'
 
 const hub = createHub()
 let isConnected = $state(false)
 let version = $state<string | null>(null)
+let timezone = $state(DEFAULT_ZONE)
 
 connect({
   onEvent: hub.onEvent,
   onResync: hub.onResync,
   onVersion: (running) => {
     version = running
+  },
+  onTimezone: (zone) => {
+    timezone = zone
   },
   onConnected: (connected) => {
     isConnected = connected
@@ -25,6 +30,10 @@ export const live = {
   /** The service's version, known once the first resync has come. */
   get version(): string | null {
     return version
+  },
+  /** The time zone to show times in, known before the first resync has screens fetch. */
+  get timezone(): string {
+    return timezone
   },
 }
 

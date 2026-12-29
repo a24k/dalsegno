@@ -170,8 +170,15 @@ pub(crate) async fn stream_action(
     }
 }
 
+/// The time zone the service shows times in.
+fn zone_of(settings: &Value) -> &str {
+    settings["operational"]["timezone"]["value"]
+        .as_str()
+        .unwrap_or("UTC")
+}
+
 /// The doctor report, and what the probe found or why it failed.
-fn doctor_output(data: &Value) -> anyhow::Result<String> {
+fn doctor_output(data: &Value, zone: &str) -> anyhow::Result<String> {
     let doctor: DoctorReport = serde_json::from_value(data["doctor"].clone())?;
     let probe = &data["probe"];
     let probe_part = if let Some(message) = probe["error"].as_str() {
@@ -181,7 +188,7 @@ fn doctor_output(data: &Value) -> anyhow::Result<String> {
     } else {
         String::new()
     };
-    Ok(doctor_text(&doctor) + &probe_part)
+    Ok(doctor_text(&doctor, zone) + &probe_part)
 }
 
 /// Shows what the service finds on its host, and with a stream, what it finds of the stream.
@@ -198,7 +205,8 @@ pub(crate) async fn doctor(
     if json {
         print_json(&data)
     } else {
-        print!("{}", doctor_output(&data)?);
+        let settings = client.get("/settings").await?;
+        print!("{}", doctor_output(&data, zone_of(&settings))?);
         Ok(())
     }
 }
@@ -574,15 +582,30 @@ mod tests {
 
     #[test]
     fn a_doctor_with_no_probe_shows_only_the_report() {
-        let text = doctor_output(&doctor_data(Value::Null)).unwrap();
+        let text = doctor_output(&doctor_data(Value::Null), "UTC").unwrap();
 
         assert!(text.contains("ipv6 route: true"));
         assert!(!text.contains("probe"));
     }
 
     #[test]
+    fn a_switch_of_family_is_dated_in_the_services_zone() {
+        let mut data = doctor_data(Value::Null);
+        data["doctor"]["last_switch"] =
+            json!({ "at": 1_793_797_200, "from": "v6", "to": "v4", "reason": "bot-check" });
+        let settings = json!({ "operational": { "timezone": { "value": "Asia/Tokyo" } } });
+
+        let text = doctor_output(&data, zone_of(&settings)).unwrap();
+
+        assert!(
+            text.contains("last switch: ipv6 to ipv4 at 11/04 22:00 JST"),
+            "{text}"
+        );
+    }
+
+    #[test]
     fn a_failed_probe_shows_its_message() {
-        let text = doctor_output(&doctor_data(json!({ "error": "no formats" }))).unwrap();
+        let text = doctor_output(&doctor_data(json!({ "error": "no formats" })), "UTC").unwrap();
 
         assert!(text.ends_with("probe: no formats\n"));
     }

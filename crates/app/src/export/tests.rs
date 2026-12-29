@@ -5,6 +5,7 @@
 use super::candidates::{Using, candidates_with};
 use super::draft::export_with;
 use super::*;
+use chrono_tz::Tz;
 use dalsegno_core::container::read_timing;
 use dalsegno_core::export::{Evidence, Interval, parse_black, refine_period};
 use dalsegno_store::clips::PlexStatus;
@@ -27,6 +28,7 @@ const STREAM: &str = "AAAAAAAAAAA";
 const START_SQ: u64 = 100;
 const STREAM_TIME: f64 = 1_000.0;
 const SECONDS: f64 = 8.0;
+const ZONE: Tz = Tz::Asia__Tokyo;
 const NAMED_AT: i64 = 1_793_372_160;
 const NAME: &str = "Example TV 20261030-2356 追加分 (2026)";
 const VIDEO_ITAG: u32 = 248;
@@ -52,9 +54,12 @@ async fn export_stored(
     export_with(
         &setup.library,
         &setup.tools,
-        clip,
-        request,
+        &ExportTarget {
+            clip,
+            request: request.clone(),
+        },
         destination,
+        ZONE,
         &ensure,
         &progress,
     )
@@ -343,7 +348,7 @@ async fn the_proposal_says_how_much_space_the_export_needs() {
     with_free_space(&mut setup, &Arc::new(AtomicU64::new(PLENTY)));
     let id = draft(&setup);
 
-    let space = export_proposal(&setup.library, id, &ExportRequest::default())
+    let space = export_proposal(&setup.library, id, &ExportRequest::default(), ZONE)
         .unwrap()
         .space;
 
@@ -370,7 +375,7 @@ async fn an_export_is_refused_when_the_disk_is_short_of_the_reserve() {
         matches!(result, Err(AcquireError::NoSpace { .. })),
         "{result:?}"
     );
-    let proposal = export_proposal(&setup.library, id, &ExportRequest::default()).unwrap();
+    let proposal = export_proposal(&setup.library, id, &ExportRequest::default(), ZONE).unwrap();
     assert!(!proposal.space.enough);
     assert!(!setup.library.work.join(format!("clip-{id}")).exists());
 }
@@ -394,9 +399,12 @@ async fn an_export_stops_when_the_space_runs_out_while_it_runs() {
     let result = export_with(
         &setup.library,
         &setup.tools,
-        id,
-        &built(),
+        &ExportTarget {
+            clip: id,
+            request: built(),
+        },
         None,
+        ZONE,
         &ensure,
         &|_: f64| {},
     )
@@ -423,9 +431,12 @@ async fn a_failed_build_leaves_no_work_directory_and_keeps_the_fragments() {
     let result = export_with(
         &setup.library,
         &setup.tools,
-        id,
-        &built(),
+        &ExportTarget {
+            clip: id,
+            request: built(),
+        },
         None,
+        ZONE,
         &ensure,
         &|_: f64| {},
     )
@@ -532,7 +543,7 @@ async fn the_proposal_shows_the_name_tags_and_poster() {
     };
     let id = draft(&setup);
 
-    let proposal = export_proposal(&setup.library, id, &ExportRequest::default()).unwrap();
+    let proposal = export_proposal(&setup.library, id, &ExportRequest::default(), ZONE).unwrap();
 
     assert_eq!(proposal.kind, "addition");
     assert_eq!(proposal.name, NAME);
@@ -576,9 +587,12 @@ async fn an_export_near_the_end_needs_only_its_own_fragments() {
     export_with(
         &setup.library,
         &setup.tools,
-        id,
-        &built(),
+        &ExportTarget {
+            clip: id,
+            request: built(),
+        },
         None,
+        ZONE,
         &ensure,
         &|_| {},
     )

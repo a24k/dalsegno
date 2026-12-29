@@ -1,23 +1,56 @@
-// Words and numbers for the screens. Deadlines are in Japan time, as the notifications give
-// them (docs/design/api.md).
+// Words and numbers for the screens. Times are in the time zone the service is set to, as the
+// notifications give them (docs/design/api.md), and not in the browser's.
 
 const MINUTE_MS = 60_000
 const HOUR_MS = 60 * MINUTE_MS
 const DAY_MS = 24 * HOUR_MS
 
-const JAPAN = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'Asia/Tokyo',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-})
+/** The zone until the service names one. */
+export const DEFAULT_ZONE = 'UTC'
+/** Each locale abbreviates only the zones of its own places, so several are asked in turn. */
+const ABBREVIATING_LOCALES = ['en-US', 'en-GB', 'en-AU', 'en-IN', 'ja']
 
-/** A moment in Japan time, such as `11/04 22:00 JST`. */
-export function inJapan(ms: number): string {
-  const parts = Object.fromEntries(JAPAN.formatToParts(ms).map((part) => [part.type, part.value]))
-  return `${parts.month}/${parts.day} ${parts.hour}:${parts.minute} JST`
+function partsOf(
+  ms: number,
+  locale: string,
+  options: Intl.DateTimeFormatOptions,
+): Record<string, string> {
+  const parts = new Intl.DateTimeFormat(locale, options).formatToParts(ms)
+  return Object.fromEntries(parts.map((part) => [part.type, part.value]))
+}
+
+/** The zone's abbreviation at a moment, or its offset, such as `GMT-3`, when it has none. */
+function abbreviation(ms: number, timeZone: string): string {
+  const names = ABBREVIATING_LOCALES.map(
+    (locale) => partsOf(ms, locale, { timeZone, timeZoneName: 'short' }).timeZoneName,
+  )
+  return names.find((name) => !/^GMT[+-]/.test(name)) ?? names[0]
+}
+
+function isKnownZone(zone: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en-GB', { timeZone: zone })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * A moment in the service's time zone, such as `11/04 22:00 JST`. A zone this browser does not
+ * know gives UTC, which the label says.
+ */
+export function moment(ms: number, zone: string): string {
+  const timeZone = isKnownZone(zone) ? zone : DEFAULT_ZONE
+  const parts = partsOf(ms, 'en-GB', {
+    timeZone,
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  })
+  return `${parts.month}/${parts.day} ${parts.hour}:${parts.minute} ${abbreviation(ms, timeZone)}`
 }
 
 /** A time left in minutes below an hour, else in whole hours. */
@@ -31,15 +64,15 @@ function amountLeft(left: number): string {
  * The time left to export a change (D-23). A change with no deadline belongs to a version
  * still on air, whose sections come round again.
  */
-export function timeLeft(deadline: number | null, now: number): string {
+export function timeLeft(deadline: number | null, now: number, zone: string): string {
   if (deadline === null) {
     return 'No deadline while it is on air'
   }
   const left = deadline - now
   if (left <= 0) {
-    return `Past the deadline of ${inJapan(deadline)}`
+    return `Past the deadline of ${moment(deadline, zone)}`
   }
-  return `${amountLeft(left)} left, export by ${inJapan(deadline)}`
+  return `${amountLeft(left)} left, export by ${moment(deadline, zone)}`
 }
 
 /**
@@ -48,7 +81,12 @@ export function timeLeft(deadline: number | null, now: number): string {
  * seconds, or `null`
  * while the change has no comparison to say.
  */
-export function dvrClock(deadline: number, now: number, removed: number | null): string {
+export function dvrClock(
+  deadline: number,
+  now: number,
+  removed: number | null,
+  zone: string,
+): string {
   if (removed !== null && removed <= 0) {
     return 'The old version lost nothing that is still to be exported, so its DVR deadline binds nothing'
   }
@@ -60,7 +98,7 @@ export function dvrClock(deadline: number, now: number, removed: number | null):
       ? 'The DVR deadline has passed'
       : `The DVR deadline of ${what} has passed`
   }
-  return `Export ${what} by ${inJapan(deadline)} (${amountLeft(left)} left)`
+  return `Export ${what} by ${moment(deadline, zone)} (${amountLeft(left)} left)`
 }
 
 /** A span of stream time as `h:mm:ss`. */

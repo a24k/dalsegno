@@ -17,6 +17,8 @@ use crate::fetch::lock;
 use crate::lifecycle::ensure_program;
 use crate::notify::EXPORT as EXPORT_POST;
 use crate::time::now_ms;
+use crate::zone::local_time;
+use chrono_tz::Tz;
 use dalsegno_core::export::{CutError, ExportKind, check_air_time};
 use dalsegno_io::ffmpeg::Ffmpeg;
 use dalsegno_io::transfer::Ownership;
@@ -240,6 +242,7 @@ fn plan_draft(
     database: &Database,
     clip: &ClipStatus,
     request: &ExportRequest,
+    zone: Tz,
 ) -> Result<DraftPlan, AcquireError> {
     let (Some(start), Some(end)) = (clip.start, clip.end) else {
         return Err(AcquireError::InvalidRequest("the clip has been exported"));
@@ -283,6 +286,7 @@ fn plan_draft(
         kind,
         duration: end - first.stream_time,
         named_at: unix_seconds_at(database, clip.stream_id, named_time)?,
+        zone,
         air_time,
         override_air_time: request.override_air_time,
         period,
@@ -302,18 +306,19 @@ fn plan_draft(
 }
 
 /// Proposes the name, tags and poster of a draft's export, with what `request` already chose
-/// in place of the proposals.
+/// in place of the proposals. Names and dates are those of `zone`.
 pub fn export_proposal(
     library: &Library,
     clip_id: i64,
     request: &ExportRequest,
+    zone: Tz,
 ) -> Result<ExportProposal, AcquireError> {
     let database = lock(&library.database)?;
     let clip = clip_status(&database, clip_id)?;
     if clip.state != ClipState::Draft {
         return Err(AcquireError::InvalidRequest("the clip has been exported"));
     }
-    let plan = plan_draft(library, &database, &clip, request)?;
+    let plan = plan_draft(library, &database, &clip, request, zone)?;
     let (name, tags) = prepare(&plan.cut, &plan.program, &plan.row)?;
     let cut = &plan.cut;
     let space = draft_space(library, &database, &plan)?;
@@ -401,6 +406,7 @@ pub fn check_export(
     clip_id: i64,
     request: &ExportRequest,
     destination: Option<&Destination>,
+    zone: Tz,
 ) -> Result<(), AcquireError> {
     if request.publish && destination.is_none() {
         return Err(AcquireError::InvalidRequest(
@@ -412,7 +418,7 @@ pub fn check_export(
     if clip.state == ClipState::Exported {
         return check_exported(library, &database, clip_id, request);
     }
-    let plan = plan_draft(library, &database, &clip, request)?;
+    let plan = plan_draft(library, &database, &clip, request, zone)?;
     let (name, _) = prepare(&plan.cut, &plan.program, &plan.row)?;
     if database.clip_by_name(&name.name)?.is_some() {
         return Err(AcquireError::NameTaken(name.name));
@@ -549,13 +555,14 @@ async fn build_draft<E: Ensure>(
     tools: &Ffmpeg,
     clip_id: i64,
     request: &ExportRequest,
+    zone: Tz,
     ensure: &E,
     progress: &(dyn Fn(f64) + Send + Sync),
 ) -> Result<CutReport, AcquireError> {
     let (status, plan, name, tags) = {
         let database = lock(&library.database)?;
         let status = clip_status(&database, clip_id)?;
-        let plan = plan_draft(library, &database, &status, request)?;
+        let plan = plan_draft(library, &database, &status, request, zone)?;
         let (name, tags) = prepare(&plan.cut, &plan.program, &plan.row)?;
         (status, plan, name, tags)
     };
@@ -636,8 +643,9 @@ async fn build_draft<E: Ensure>(
         ..clip
     };
     progress(work.fraction(work.fetch, 0.0));
+    let named_at = local_time(plan.cut.named_at, zone);
     let report = assembler
-        .build(&clip, range, tags, plan.cut.named_at, &|seconds| {
+        .build(&clip, range, tags, named_at, &|seconds| {
             progress(work.fraction(work.fetch, seconds));
         })
         .await?;
@@ -675,11 +683,12 @@ async fn build_watched<E: Ensure>(
     tools: &Ffmpeg,
     clip_id: i64,
     request: &ExportRequest,
+    zone: Tz,
     ensure: &E,
     progress: &(dyn Fn(f64) + Send + Sync),
 ) -> Result<CutReport, AcquireError> {
     let result = tokio::select! {
-        built = build_draft(library, tools, clip_id, request, ensure, progress) => built,
+        built = build_draft(library, tools, clip_id, request, zone, ensure, progress) => built,
         error = space_ran_out(library) => Err(error),
     };
     if result.is_err() {
@@ -711,17 +720,18 @@ fn remove_failed_build(library: &Library, clip_id: i64) {
 pub(crate) async fn export_with<E: Ensure>(
     library: &Library,
     tools: &Ffmpeg,
-    clip_id: i64,
-    request: &ExportRequest,
+    target: &ExportTarget,
     destination: Option<&Destination>,
+    zone: Tz,
     ensure: &E,
     progress: &(dyn Fn(f64) + Send + Sync),
 ) -> Result<ExportReport, AcquireError> {
-    check_export(library, clip_id, request, destination)?;
+    let (clip_id, request) = (target.clip, &target.request);
+    check_export(library, clip_id, request, destination, zone)?;
     let state = clip_status(&*lock(&library.database)?, clip_id)?.state;
     let built = match state {
         ClipState::Draft => {
-            Some(build_watched(library, tools, clip_id, request, ensure, progress).await?)
+            Some(build_watched(library, tools, clip_id, request, zone, ensure, progress).await?)
         }
         ClipState::Exported => None,
     };
@@ -792,14 +802,15 @@ impl Acquisition {
         tools: &Ffmpeg,
         target: &ExportTarget,
         destination: Option<&Destination>,
+        zone: Tz,
         progress: &(dyn Fn(f64) + Send + Sync),
     ) -> Result<ExportReport, AcquireError> {
         export_with(
             library,
             tools,
-            target.clip,
-            &target.request,
+            target,
             destination,
+            zone,
             &Fetching(self, library),
             progress,
         )

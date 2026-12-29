@@ -6,6 +6,7 @@
 use crate::runner::now_ms;
 use dalsegno_app::fetch::{SharedDatabase, lock};
 use dalsegno_app::notify::{SERVICE, render};
+use dalsegno_app::settings::Operational;
 use dalsegno_io::webhook::{Message, Webhook};
 use dalsegno_store::notifications::Notification;
 use serde_json::json;
@@ -73,20 +74,23 @@ pub struct Notifier {
     database: SharedDatabase,
     sender: Arc<dyn Sender>,
     public_url: Option<String>,
+    settings: watch::Receiver<Operational>,
     poll: Duration,
 }
 
 impl Notifier {
-    /// Makes a notifier.
+    /// Makes a notifier, which shows times in the zone `settings` gives when it sends.
     pub fn new(
         database: SharedDatabase,
         sender: Arc<dyn Sender>,
         public_url: Option<String>,
+        settings: watch::Receiver<Operational>,
     ) -> Self {
         Self {
             database,
             sender,
             public_url,
+            settings,
             poll: POLL_INTERVAL,
         }
     }
@@ -116,7 +120,8 @@ impl Notifier {
     /// Sends in order, and stops at the first failure so that order holds.
     async fn drain(&self) -> Result<(), String> {
         for notification in self.pending()? {
-            let message = render(&notification, self.public_url.as_deref(), now_ms());
+            let zone = self.settings.borrow().timezone;
+            let message = render(&notification, self.public_url.as_deref(), zone, now_ms());
             let sent = self.sender.send(message).await;
             let database = lock(&self.database).map_err(|error| error.to_string())?;
             match sent {
@@ -144,6 +149,9 @@ impl Notifier {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono_tz::Tz;
+    use dalsegno_app::fetch::FetchLimits;
+    use dalsegno_app::notify::SUMMARY;
     use dalsegno_store::database::Database;
     use std::sync::Mutex;
 
@@ -178,11 +186,21 @@ mod tests {
         Arc::new(Mutex::new(database))
     }
 
+    fn settings() -> watch::Receiver<Operational> {
+        watch::channel(Operational {
+            limits: FetchLimits::default(),
+            daily_summary: None,
+            timezone: Tz::Asia__Tokyo,
+        })
+        .1
+    }
+
     fn notifier(database: &SharedDatabase, sender: &Arc<Recording>) -> Notifier {
         Notifier {
             database: Arc::clone(database),
             sender: Arc::new(Arc::clone(sender)),
             public_url: None,
+            settings: settings(),
             poll: Duration::from_millis(2),
         }
     }
@@ -206,6 +224,21 @@ mod tests {
         let sent = sender.sent.lock().unwrap();
         let texts: Vec<_> = sent.iter().map(|message| message.text.as_str()).collect();
         assert_eq!(texts, ["a", "b"]);
+    }
+
+    #[tokio::test]
+    async fn times_are_in_the_configured_zone() {
+        let database = database(&[]);
+        lock(&database)
+            .unwrap()
+            .enqueue_notification(SUMMARY, "summary:1", r#"{"since":1793797200000}"#, 0)
+            .unwrap();
+        let sender = Arc::new(Recording::default());
+
+        notifier(&database, &sender).drain().await.unwrap();
+
+        let sent = sender.sent.lock().unwrap();
+        assert!(sent[0].text.contains("11/04 22:00 JST"), "{}", sent[0].text);
     }
 
     #[tokio::test]

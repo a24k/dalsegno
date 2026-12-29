@@ -9,11 +9,16 @@ pub const DEFAULT_TEMPLATE: &str = "{name} {datetime}{suffix} ({year})";
 /// The addition suffix a program starts with.
 pub const DEFAULT_SUFFIX: &str = "追加分";
 
-const JST_OFFSET_SECONDS: i64 = 9 * 3600;
 const SECONDS_PER_DAY: i64 = 86_400;
+/// A moment to render sample names at, 2026-01-01 00:00.
+const SAMPLE_TIME: LocalTime = LocalTime {
+    year: 2026,
+    month: 1,
+    day: 1,
+    hour: 0,
+    minute: 0,
+};
 /// Longest name, in bytes. File systems allow 255, and suffixes such as `-fanart.jpg` add to it.
-/// A moment to render sample names at, 2026-01-01 00:00 UTC.
-const SAMPLE_TIME: i64 = 1_767_225_600;
 const MAX_NAME_BYTES: usize = 200;
 
 /// What an export holds.
@@ -53,9 +58,9 @@ pub enum NameError {
     BadEnding,
 }
 
-/// A time in JST, from which names are built.
+/// A time on the wall clock of the configured time zone, from which names are built.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct JstTime {
+pub struct LocalTime {
     /// Year.
     pub year: i64,
     /// Month, from 1.
@@ -68,10 +73,10 @@ pub struct JstTime {
     pub minute: u32,
 }
 
-impl JstTime {
-    /// Converts Unix seconds.
-    pub fn from_unix(seconds: i64) -> Self {
-        let local = seconds + JST_OFFSET_SECONDS;
+impl LocalTime {
+    /// Converts Unix seconds, where the zone is `offset_seconds` ahead of UTC at that moment.
+    pub fn from_unix(seconds: i64, offset_seconds: i32) -> Self {
+        let local = seconds + i64::from(offset_seconds);
         let (year, month, day) = civil_from_days(local.div_euclid(SECONDS_PER_DAY));
         let second_of_day = local.rem_euclid(SECONDS_PER_DAY);
         Self {
@@ -133,8 +138,8 @@ pub struct NameParts<'a> {
     pub suffix: &'a str,
     /// What the export holds.
     pub kind: ExportKind,
-    /// The moment the name refers to, in Unix seconds.
-    pub at: i64,
+    /// The moment the name refers to.
+    pub at: LocalTime,
 }
 
 /// A checked name, with the title that goes with it.
@@ -148,7 +153,7 @@ pub struct ExportName {
 
 /// Renders and checks a name.
 pub fn render_name(parts: &NameParts<'_>) -> Result<ExportName, NameError> {
-    let time = JstTime::from_unix(parts.at);
+    let time = parts.at;
     let datetime = match parts.kind {
         ExportKind::FirstCycle => time.date(),
         ExportKind::Cycle | ExportKind::Addition => time.minute_stamp(),
@@ -283,7 +288,8 @@ mod tests {
         assert!(given_name("   ").is_err());
     }
 
-    /// 2026-10-30 23:56 JST.
+    const NINE_HOURS: i32 = 9 * 3600;
+    /// 2026-10-30 23:56, nine hours ahead of UTC.
     const ADDITION_AT: i64 = 1_793_372_160;
 
     fn parts(kind: ExportKind) -> NameParts<'static> {
@@ -292,7 +298,7 @@ mod tests {
             name: "Example TV",
             suffix: DEFAULT_SUFFIX,
             kind,
-            at: ADDITION_AT,
+            at: LocalTime::from_unix(ADDITION_AT, NINE_HOURS),
         }
     }
 
@@ -323,13 +329,15 @@ mod tests {
     }
 
     #[test]
-    fn times_are_in_jst_across_a_year_end() {
-        // 2026-12-31 15:30 UTC is 2027-01-01 00:30 in JST.
-        let time = JstTime::from_unix(1_798_731_000);
+    fn times_follow_the_offset_across_a_year_end() {
+        // 2026-12-31 15:30 UTC is 2027-01-01 00:30 nine hours ahead.
+        let time = LocalTime::from_unix(1_798_731_000, NINE_HOURS);
+        let west = LocalTime::from_unix(1_798_731_000, -5 * 3600);
 
+        assert_eq!(west.iso_minute(), "2026-12-31 10:30");
         assert_eq!(
             time,
-            JstTime {
+            LocalTime {
                 year: 2027,
                 month: 1,
                 day: 1,
@@ -340,9 +348,9 @@ mod tests {
     }
 
     #[test]
-    fn the_year_is_the_jst_year() {
+    fn the_year_is_the_local_year() {
         let name = render_name(&NameParts {
-            at: 1_798_731_000,
+            at: LocalTime::from_unix(1_798_731_000, NINE_HOURS),
             ..parts(ExportKind::Cycle)
         })
         .unwrap();
@@ -353,7 +361,7 @@ mod tests {
     #[test]
     fn a_leap_day_is_a_date() {
         // 2028-02-29 12:00 UTC.
-        let time = JstTime::from_unix(1_835_438_400);
+        let time = LocalTime::from_unix(1_835_438_400, NINE_HOURS);
 
         assert_eq!((time.year, time.month, time.day), (2028, 2, 29));
     }
