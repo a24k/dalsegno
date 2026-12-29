@@ -4,6 +4,7 @@ use dalsegno_app::analysis::Diff;
 use dalsegno_app::doctor::DoctorReport;
 use dalsegno_app::offline::{PeriodReport, ScanReport};
 use dalsegno_app::probe::ProbeReport;
+use dalsegno_app::zone::shown_in;
 
 pub(crate) fn period_text(report: &PeriodReport) -> String {
     match (report.period, report.testable_up_to) {
@@ -62,7 +63,8 @@ fn or_none(value: Option<&str>) -> &str {
     value.unwrap_or("none")
 }
 
-pub(crate) fn doctor_text(report: &DoctorReport) -> String {
+/// The diagnostics, with times in `zone`, which the service names.
+pub(crate) fn doctor_text(report: &DoctorReport, zone: &str) -> String {
     let tools = report.tools.iter().map(|tool| {
         format!(
             "{}: {} ({})\n",
@@ -74,7 +76,10 @@ pub(crate) fn doctor_text(report: &DoctorReport) -> String {
     let switch = report.last_switch.map_or("none".to_string(), |switch| {
         format!(
             "{} to {} at {}, {:?}",
-            switch.from, switch.to, switch.at, switch.reason
+            switch.from,
+            switch.to,
+            shown_in(i64::try_from(switch.at).unwrap_or(0) * 1000, zone),
+            switch.reason
         )
     });
     let resolution = report.resolution.iter().map(|check| {

@@ -9,7 +9,9 @@
 
 use crate::api::{changes_json, job_json, stream_json};
 use axum::response::sse;
+use chrono_tz::Tz;
 use dalsegno_app::fetch::{SharedDatabase, lock};
+use dalsegno_app::settings::Operational;
 use dalsegno_store::database::Database;
 use futures_util::{Stream, StreamExt, stream};
 use serde_json::{Value, json};
@@ -32,8 +34,9 @@ pub const CAPACITY: usize = 256;
 const WINDOW: u32 = 200;
 /// Every stream is read; there are a handful.
 const STREAMS: u32 = 1000;
-/// Opens every subscription and goes to one that fell behind, which then refetches what it
-/// shows. It carries the version of the running service.
+/// Opens every subscription, and goes to one that fell behind and to all when the time zone
+/// changes, which then refetch what they show. It carries the version of the running service
+/// and the time zone to show times in.
 const RESYNC: &str = "resync";
 
 /// What an event is about.
@@ -122,17 +125,20 @@ pub struct EventBus {
     sender: broadcast::Sender<Arc<Event>>,
     seq: Arc<AtomicU64>,
     closed: Arc<watch::Sender<bool>>,
+    settings: watch::Receiver<Operational>,
 }
 
 impl EventBus {
-    /// Makes a bus whose subscribers may fall `capacity` events behind.
-    pub fn new(capacity: usize) -> Self {
+    /// Makes a bus whose subscribers may fall `capacity` events behind, and learn the time zone
+    /// in `settings`.
+    pub fn new(capacity: usize, settings: watch::Receiver<Operational>) -> Self {
         let (sender, _) = broadcast::channel(capacity);
         let (closed, _) = watch::channel(false);
         Self {
             sender,
             seq: Arc::new(AtomicU64::new(0)),
             closed: Arc::new(closed),
+            settings,
         }
     }
 
@@ -150,15 +156,25 @@ impl EventBus {
     /// A resync, then the events from now on as SSE, until the bus closes.
     pub fn subscribe(&self) -> impl Stream<Item = Result<sse::Event, Infallible>> + Send + use<> {
         let mut closed = self.closed.subscribe();
-        let updates = stream::unfold(self.sender.subscribe(), |mut receiver| async move {
-            let message = match receiver.recv().await {
-                Ok(event) => to_sse(&event),
-                Err(RecvError::Lagged(_)) => resync(),
-                Err(RecvError::Closed) => return None,
-            };
-            Some((Ok(message), receiver))
+        let mut settings = self.settings.clone();
+        let zone = settings.borrow_and_update().timezone;
+        let start = (self.sender.subscribe(), settings, zone);
+        let updates = stream::unfold(start, |(mut receiver, mut settings, zone)| async move {
+            tokio::select! {
+                received = receiver.recv() => {
+                    let message = match received {
+                        Ok(event) => to_sse(&event),
+                        Err(RecvError::Lagged(_)) => resync(zone),
+                        Err(RecvError::Closed) => return None,
+                    };
+                    Some((Ok(message), (receiver, settings, zone)))
+                }
+                Some(next) = next_zone(&mut settings, zone) => {
+                    Some((Ok(resync(next)), (receiver, settings, next)))
+                }
+            }
         });
-        stream::once(async { Ok(resync()) })
+        stream::once(async move { Ok(resync(zone)) })
             .chain(updates)
             .take_until(async move {
                 let _ = closed.wait_for(|is_closed| *is_closed).await;
@@ -166,8 +182,17 @@ impl EventBus {
     }
 }
 
-fn resync() -> sse::Event {
-    let data = json!({ "version": env!("CARGO_PKG_VERSION") });
+/// Waits for a time zone other than `zone`, or gives none once the settings are gone.
+async fn next_zone(settings: &mut watch::Receiver<Operational>, zone: Tz) -> Option<Tz> {
+    settings
+        .wait_for(|current| current.timezone != zone)
+        .await
+        .ok()
+        .map(|current| current.timezone)
+}
+
+fn resync(zone: Tz) -> sse::Event {
+    let data = json!({ "version": env!("CARGO_PKG_VERSION"), "timezone": zone.name() });
     sse::Event::default().event(RESYNC).data(data.to_string())
 }
 
@@ -223,12 +248,21 @@ mod tests {
     use super::*;
     use axum::body::Bytes;
     use dalsegno_app::acquisition::Library;
+    use dalsegno_app::fetch::FetchLimits;
     use dalsegno_store::jobs::{JobClass, NewJob};
     use std::pin::pin;
     use tempfile::tempdir;
     use tokio::time::timeout;
 
     const WAIT: Duration = Duration::from_secs(5);
+
+    fn settings(timezone: Tz) -> (watch::Sender<Operational>, watch::Receiver<Operational>) {
+        watch::channel(Operational {
+            limits: FetchLimits::default(),
+            daily_summary: None,
+            timezone,
+        })
+    }
 
     fn snapshot(jobs: &[Value]) -> Snapshot {
         Snapshot {
@@ -254,7 +288,7 @@ mod tests {
     /// What a subscription opens with, and a lagging one is sent.
     fn resync_wire() -> String {
         format!(
-            "event: resync\ndata: {{\"version\":\"{}\"}}\n\n",
+            "event: resync\ndata: {{\"timezone\":\"Asia/Tokyo\",\"version\":\"{}\"}}\n\n",
             env!("CARGO_PKG_VERSION")
         )
     }
@@ -305,7 +339,7 @@ mod tests {
 
     #[tokio::test]
     async fn events_reach_a_subscriber_in_order() {
-        let bus = EventBus::new(CAPACITY);
+        let bus = EventBus::new(CAPACITY, settings(Tz::Asia__Tokyo).1);
         let events = bus.subscribe();
 
         bus.publish(Topic::Job, json!({"id": 1}));
@@ -324,7 +358,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_slow_subscriber_cannot_hold_up_publishing() {
-        let bus = EventBus::new(2);
+        let bus = EventBus::new(2, settings(Tz::Asia__Tokyo).1);
         let slow = bus.subscribe();
         let quick = bus.subscribe();
 
@@ -346,7 +380,7 @@ mod tests {
 
     #[tokio::test]
     async fn every_subscription_opens_with_the_running_version() {
-        let bus = EventBus::new(CAPACITY);
+        let bus = EventBus::new(CAPACITY, settings(Tz::Asia__Tokyo).1);
 
         let text = wire(bus.subscribe(), 1).await;
 
@@ -354,8 +388,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_new_time_zone_is_told_to_every_subscriber_and_other_settings_are_not() {
+        let (sender, receiver) = settings(Tz::UTC);
+        let bus = EventBus::new(CAPACITY, receiver);
+        let mut events = Box::pin(bus.subscribe());
+        let opening = timeout(WAIT, events.next()).await.unwrap();
+
+        sender.send_modify(|current| current.limits.concurrency = 1);
+        let quiet = timeout(Duration::from_millis(50), events.next()).await;
+        sender.send_modify(|current| current.timezone = Tz::Asia__Tokyo);
+        let told = timeout(WAIT, events.next()).await.unwrap();
+
+        assert!(quiet.is_err());
+        let opening = wire(stream::iter(opening), 1).await;
+        assert!(opening.contains("\"timezone\":\"UTC\""), "{opening}");
+        assert_eq!(wire(stream::iter(told), 1).await, resync_wire());
+    }
+
+    #[tokio::test]
     async fn closing_the_bus_ends_every_subscription() {
-        let bus = EventBus::new(CAPACITY);
+        let bus = EventBus::new(CAPACITY, settings(Tz::Asia__Tokyo).1);
         let events = bus.subscribe();
 
         bus.close();
@@ -368,7 +420,7 @@ mod tests {
     async fn the_watcher_publishes_a_job_that_moves_and_closes_on_stop() {
         let root = tempdir().unwrap();
         let database = Library::open(root.path()).unwrap().database();
-        let bus = EventBus::new(CAPACITY);
+        let bus = EventBus::new(CAPACITY, settings(Tz::Asia__Tokyo).1);
         let (stop, shutdown) = watch::channel(false);
         let watcher = tokio::spawn(run_watcher(
             database.clone(),

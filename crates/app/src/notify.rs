@@ -1,7 +1,7 @@
 //! The words of a notification. UI text and notifications are English (D-28).
 
-use chrono::DateTime;
-use chrono_tz::Asia::Tokyo;
+use crate::zone::shown;
+use chrono_tz::Tz;
 use dalsegno_io::webhook::{Link, Message, Tone};
 use dalsegno_store::notifications::Notification;
 use serde_json::Value;
@@ -22,8 +22,6 @@ pub const SUMMARY: &str = "summary";
 pub const EXPORT: &str = "export";
 
 const HOUR_MS: f64 = 3_600_000.0;
-/// How a time is shown: month, day and time in Japan, where the operator is.
-const TIME_FORMAT: &str = "%m/%d %H:%M %Z";
 
 fn number(body: &Value, key: &str) -> f64 {
     body[key].as_f64().unwrap_or(0.0)
@@ -57,16 +55,10 @@ fn time_left(deadline_ms: f64, now: i64) -> String {
     }
 }
 
-/// A time as the operator reads it.
-fn in_japan(ms: f64) -> Option<String> {
-    DateTime::from_timestamp_millis(ms as i64)
-        .map(|at| at.with_timezone(&Tokyo).format(TIME_FORMAT).to_string())
-}
-
 /// When the old version must be exported by, as date, time and hours left.
-fn by_deadline(body: &Value, now: i64) -> String {
+fn by_deadline(body: &Value, zone: Tz, now: i64) -> String {
     let deadline_ms = body["dvr_deadline_at"].as_f64();
-    let when = deadline_ms.and_then(in_japan);
+    let when = deadline_ms.and_then(|ms| shown(ms as i64, zone));
     match (deadline_ms, when) {
         (Some(ms), Some(when)) => format!(" by {when} ({})", time_left(ms, now)),
         _ => String::new(),
@@ -106,7 +98,12 @@ fn change_name(subject: &str) -> String {
     change_id(subject).map_or_else(|| "Change".to_string(), |id| format!("Change {id}"))
 }
 
-fn describe_change(notification: &Notification, body: &Value, now: i64) -> (String, String, Tone) {
+fn describe_change(
+    notification: &Notification,
+    body: &Value,
+    zone: Tz,
+    now: i64,
+) -> (String, String, Tone) {
     let change = change_name(&notification.subject);
     if notification.subject.ends_with(":dismissed") {
         return (
@@ -136,7 +133,7 @@ fn describe_change(notification: &Notification, body: &Value, now: i64) -> (Stri
         format!("{change} seen"),
         format!(
             "{so_far} Export the old version{} before it leaves the DVR.",
-            by_deadline(body, now),
+            by_deadline(body, zone, now),
         ),
         Tone::Notice,
     )
@@ -210,10 +207,10 @@ fn summary_line(stream: &Value) -> String {
     )
 }
 
-fn describe_summary(body: &Value) -> (String, String) {
+fn describe_summary(body: &Value, zone: Tz) -> (String, String) {
     let streams = body["streams"].as_array().map_or(&[][..], Vec::as_slice);
     let failed = body["failed"].as_array().map_or(&[][..], Vec::as_slice);
-    let since = in_japan(number(body, "since")).unwrap_or_else(|| "unknown".to_string());
+    let since = shown(number(body, "since") as i64, zone).unwrap_or_else(|| "unknown".to_string());
     let total: f64 = failed.iter().map(|kind| number(kind, "count")).sum();
     let failures = if failed.is_empty() {
         format!("No jobs failed since {since}.")
@@ -242,13 +239,18 @@ fn describe_summary(body: &Value) -> (String, String) {
 }
 
 /// Words a notification: what happened and to which stream, the details, how serious it is,
-/// and a link when a public URL is set.
-pub fn render(notification: &Notification, public_url: Option<&str>, now: i64) -> Message {
+/// and a link when a public URL is set. Times are those of `zone`.
+pub fn render(
+    notification: &Notification,
+    public_url: Option<&str>,
+    zone: Tz,
+    now: i64,
+) -> Message {
     let body: Value = serde_json::from_str(&notification.body).unwrap_or(Value::Null);
     let stream = Some(text(&body, "stream").to_string());
     let ((event, details), subject, tone) = match notification.kind.as_str() {
         CHANGE => {
-            let (event, details, tone) = describe_change(notification, &body, now);
+            let (event, details, tone) = describe_change(notification, &body, zone, now);
             ((event, details), stream, tone)
         }
         DEADLINE => (
@@ -259,7 +261,7 @@ pub fn render(notification: &Notification, public_url: Option<&str>, now: i64) -
                 ),
                 format!(
                     "Export the old version{} before it leaves the DVR.",
-                    by_deadline(&body, now),
+                    by_deadline(&body, zone, now),
                 ),
             ),
             stream,
@@ -288,7 +290,7 @@ pub fn render(notification: &Notification, public_url: Option<&str>, now: i64) -
             ((event, details), stream, tone)
         }
         SERVICE => (describe_start(&body), None, start_tone(&body)),
-        SUMMARY => (describe_summary(&body), None, summary_tone(&body)),
+        SUMMARY => (describe_summary(&body, zone), None, summary_tone(&body)),
         other => (
             (other.to_string(), notification.subject.clone()),
             None,
@@ -331,7 +333,13 @@ fn summary_tone(body: &Value) -> Tone {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::DateTime;
     use serde_json::json;
+
+    /// Words a notification as an operator in Japan reads it.
+    fn render(notification: &Notification, public_url: Option<&str>, now: i64) -> Message {
+        super::render(notification, public_url, Tz::Asia__Tokyo, now)
+    }
 
     /// 11/04 22:00 in Japan.
     const DEADLINE_MS: i64 = 1_793_797_200_000;

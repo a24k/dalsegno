@@ -44,6 +44,7 @@ struct Service {
     acquisition: Acquisition,
     library: Library,
     destination: Option<Destination>,
+    settings: LiveSettings,
 }
 
 impl Service {
@@ -109,6 +110,7 @@ impl Service {
                 &tools,
                 &target,
                 self.destination.as_ref(),
+                self.settings.current().timezone,
                 &progress,
             )
             .await
@@ -203,6 +205,7 @@ pub async fn serve(config: &Config, policy: IpPolicy, limits: FetchLimits) -> an
     let base = Operational {
         limits,
         daily_summary: config.daily_summary,
+        timezone: config.timezone,
     };
     let (settings, left_off) = LiveSettings::load(base, database.clone())?;
     acquisition.set_limits(settings.current().limits)?;
@@ -239,6 +242,7 @@ pub async fn serve(config: &Config, policy: IpPolicy, limits: FetchLimits) -> an
         acquisition: acquisition.clone(),
         library,
         destination: config.destination(),
+        settings: settings.clone(),
     });
     let runner = Arc::new(JobRunner::new(database.clone(), service.clone()));
     let requeued = runner.recover().map_err(anyhow::Error::msg)?;
@@ -271,8 +275,12 @@ pub async fn serve(config: &Config, policy: IpPolicy, limits: FetchLimits) -> an
         .map(|url| Webhook::new(url, config.webhook_format))
         .transpose()?
         .map(|hook| {
-            let notifier =
-                Notifier::new(database.clone(), Arc::new(hook), config.public_url.clone());
+            let notifier = Notifier::new(
+                database.clone(),
+                Arc::new(hook),
+                config.public_url.clone(),
+                settings.subscribe(),
+            );
             tokio::spawn(notifier.run(shutdown.clone()))
         });
     let updates = tokio::spawn(events::run_watcher(

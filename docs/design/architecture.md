@@ -123,10 +123,11 @@ continues, and change detection is off.
 Bootstrap settings come from `~/.config/dalsegno/config.toml`, or the file `DALSEGNO_CONFIG`
 names, and from environment variables prefixed `DALSEGNO_`, which win: data and library paths,
 bind address (`127.0.0.1:8737` by default), cookie file, webhook URL and format (`slack`,
-`mattermost` or `ntfy`), public URL, daily summary time (`HH:MM` in Japan time, off when
+`mattermost` or `ntfy`), public URL, daily summary time (`HH:MM`, off when
 unset; a time that cannot be read leaves it off, with a warning and a word in the start
 notification, rather than stopping the service), Plex URL and
-token. The work area sits under the data path. Operational settings will start there and can be
+token. The time zone of every time shown comes from `TZ`, as for other programs, and is UTC
+without it (D-36). The work area sits under the data path. Operational settings will start there and can be
 overridden in the database:
 IP family policy, rate limits, retention, disk floor, analysis thresholds (D-24). Secrets
 are never exposed by `GET /settings`. Per-stream settings live in the database.
@@ -194,5 +195,5 @@ The work area is on local disk, and finished output is transferred to the NAS li
 Rust edition 2024. Main crates, checked against crates.io on 2026-10-31: clap 4,
 tokio 1, axum 0.8, tower-http 0.7, reqwest 0.13 (`rustls` feature, default features
 off), rusqlite 0.41 (`bundled`), realfft 3, rayon 1, symphonia 0.6 (AAC only),
-serde, serde_json, toml 1, chrono, chrono-tz (`Asia/Tokyo` for display), tracing, anyhow in
+serde, serde_json, toml 1, chrono, chrono-tz (times shown, D-36), tracing, anyhow in
 binaries, thiserror in libraries, rust-embed 8.

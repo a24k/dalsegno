@@ -27,6 +27,7 @@ function setUp() {
     onEvent: vi.fn(),
     onResync: vi.fn(),
     onVersion: vi.fn(),
+    onTimezone: vi.fn(),
     onConnected: vi.fn(),
   }
   const disconnect = connect(handlers, {
@@ -98,23 +99,25 @@ describe('connect', () => {
     expect(handlers.onResync).toHaveBeenCalledOnce()
   })
 
-  test('reads the version from the resync', () => {
+  test('reads the version and the time zone from the resync', () => {
     const { sources, handlers } = setUp()
 
-    sources[0].emit('resync', '{"version":"0.6.0-rc.6"}')
+    sources[0].emit('resync', '{"version":"0.6.0-rc.6","timezone":"Asia/Tokyo"}')
 
     expect(handlers.onVersion).toHaveBeenCalledWith('0.6.0-rc.6')
+    expect(handlers.onTimezone).toHaveBeenCalledWith('Asia/Tokyo')
     expect(handlers.onResync).toHaveBeenCalledOnce()
   })
 
-  test('ignores a version that is missing or not a string', () => {
+  test('ignores a version or a time zone that is missing or not a string', () => {
     const { sources, handlers } = setUp()
 
     sources[0].emit('resync', '{}')
-    sources[0].emit('resync', '{"version":6}')
+    sources[0].emit('resync', '{"version":6,"timezone":9}')
     sources[0].emit('resync', 'not json')
 
     expect(handlers.onVersion).not.toHaveBeenCalled()
+    expect(handlers.onTimezone).not.toHaveBeenCalled()
     expect(handlers.onResync).toHaveBeenCalledTimes(3)
   })
 

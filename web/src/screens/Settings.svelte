@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api, ApiError } from '../lib/api'
-  import { inJapan } from '../lib/format'
+  import { DEFAULT_ZONE, moment } from '../lib/format'
+  import { live } from '../lib/live.svelte'
   import type { Stream } from '../lib/types'
 
   interface Setting {
@@ -30,14 +31,17 @@
   const LABELS: Record<string, string> = {
     concurrency: 'Requests in flight',
     requests_per_second: 'Request starts per second',
-    daily_summary: 'Daily summary, Japan time',
+    timezone: 'Time zone',
+    daily_summary: 'Daily summary',
   }
   const OFF = 'off'
+  const ZONES = [DEFAULT_ZONE, ...Intl.supportedValuesOf('timeZone')]
 
   let view = $state<SettingsView | null>(null)
   let streams = $state<Stream[]>([])
   let concurrency = $state('')
   let rate = $state('')
+  let timezone = $state('')
   let isSummaryOn = $state(false)
   let summaryAt = $state('09:00')
   let notice = $state<string | null>(null)
@@ -55,6 +59,7 @@
     view = next
     concurrency = String(next.operational.concurrency.value)
     rate = String(next.operational.requests_per_second.value)
+    timezone = String(next.operational.timezone.value)
     const summary = String(next.operational.daily_summary.value)
     isSummaryOn = summary !== OFF
     summaryAt = isSummaryOn ? summary : summaryAt
@@ -86,10 +91,13 @@
 
   function submit(event: SubmitEvent): void {
     event.preventDefault()
+    // Left alone, the zone goes on following the server's TZ.
+    const isZoneChanged = timezone.trim() !== view?.operational.timezone.value
     void save(
       {
         concurrency: Number(concurrency),
         requests_per_second: Number(rate),
+        ...(isZoneChanged ? { timezone: timezone.trim() } : {}),
         daily_summary: isSummaryOn ? summaryAt : OFF,
       },
       'Saved. The new values apply at once.',
@@ -162,12 +170,38 @@
           </button>
         {/if}
       </div>
+      <div class="field">
+        <label for="timezone">{LABELS.timezone}</label>
+        <input
+          id="timezone"
+          type="text"
+          list="timezones"
+          required
+          autocomplete="off"
+          aria-describedby="timezone-hint"
+          bind:value={timezone}
+        />
+        <datalist id="timezones">
+          {#each ZONES as zone (zone)}<option value={zone}></option>{/each}
+        </datalist>
+        <p id="timezone-hint" class="muted">
+          For every time shown here, in notifications and in the names of later exports. Default
+          {view.operational.timezone.default}.
+        </p>
+        {#if view.operational.timezone.overridden}
+          <button type="button" onclick={() => useDefault('timezone')}>
+            Use the default<span class="visually-hidden"> for the time zone</span>
+          </button>
+        {/if}
+      </div>
       <fieldset class="field">
         <legend>{LABELS.daily_summary}</legend>
         <label><input type="checkbox" bind:checked={isSummaryOn} /> Send a daily summary</label>
         <label for="summary-at">at</label>
         <input id="summary-at" type="time" disabled={!isSummaryOn} bind:value={summaryAt} />
-        <p class="muted">Default {view.operational.daily_summary.default}.</p>
+        <p class="muted">
+          In the time zone above. Default {view.operational.daily_summary.default}.
+        </p>
         {#if view.operational.daily_summary.overridden}
           <button type="button" onclick={() => useDefault('daily_summary')}>
             Use the default<span class="visually-hidden"> for the daily summary</span>
@@ -241,8 +275,8 @@
       <dt>Last switch</dt>
       <dd>
         {#if report.last_switch}
-          {inJapan(report.last_switch.at * 1000)}: {report.last_switch.from} to {report.last_switch
-            .to}, {report.last_switch.reason}
+          {moment(report.last_switch.at * 1000, live.timezone)}: {report.last_switch.from} to {report
+            .last_switch.to}, {report.last_switch.reason}
         {:else}
           none since the service started
         {/if}
