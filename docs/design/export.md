@@ -15,7 +15,11 @@ For a region `[a, b]`:
    weak since those are often part of a song.
 4. Attach the keyframes from `fragments` (D-06). Start candidates are the keyframes
    inside or just before an overlap. End candidates are `silence_start` positions, and
-   just before each `silence_end`, for a piece that closes in silence (D-31).
+   just before each `silence_end`, for a piece that closes in silence (D-31). Pieces can also
+   meet with no silence between them, so two more kinds follow, in this order: the end of a
+   region the clip can have been chosen from, on either bar of its change or in a later airing,
+   and both edges of each black with no silence, marked as weak. The later edge of a black sits
+   0.01 s before the first frame that is not black.
 5. If known material directly precedes the region, favour the start candidates at its end.
 6. The `candidates` job writes, for each edge of a draft clip, the report, an H.264 preview
    and the thumbnail sprite, at low priority. The edge is redone when it moves more than 15 s from where it was examined.

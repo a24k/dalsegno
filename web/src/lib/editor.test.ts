@@ -34,7 +34,12 @@ const REPORT: EdgeReport = {
   black: [],
   silence: [],
   starts: [{ keyframe: KEYFRAMES[1], evidence: 'both', interval: { start: 100, end: 101 } }],
-  ends: [{ time: 130.5, edge: 'sound_returns', evidence: 'silence_only' }],
+  ends: [
+    { time: 130.5, edge: 'sound_returns', evidence: 'silence_only' },
+    { time: 128, edge: 'region_ends', evidence: 'comparison' },
+    { time: 121, edge: 'black_begins', evidence: 'black_only' },
+    { time: 122, edge: 'black_ends', evidence: 'black_only' },
+  ],
   relaxed: false,
 }
 
@@ -195,6 +200,9 @@ describe('candidateRows', () => {
   test('describes the ends with their edge and evidence', () => {
     expect(candidateRows('end', REPORT)).toEqual([
       { key: 'end-0', time: 130.5, detail: 'sound returns, silence only' },
+      { key: 'end-1', time: 128, detail: 'region ends, comparison only' },
+      { key: 'end-2', time: 121, detail: 'black begins, black only' },
+      { key: 'end-3', time: 122, detail: 'black ends, black only' },
     ])
   })
 })

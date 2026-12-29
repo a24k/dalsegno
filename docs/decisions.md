@@ -325,6 +325,10 @@ boundaries are kept as known answers. An end at a returning sound sits 0.1 s bef
 video has begun by then. A silence running off the end of the examined audio never returned, so it
 offers no such end.
 
+**Addition.** Of the first four ends a person confirmed, three had no silence near them and so no
+candidate. One was the end of the region to the millisecond and one was 0.06 s into a black, so both
+are offered too, after the ends at a silence. The third, the end of a cycle, was set by its period.
+
 ### D-32 Production runs a version chosen on purpose
 
 A service that records for days must not change under its operator, and `latest` from every merge

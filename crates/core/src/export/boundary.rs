@@ -13,6 +13,9 @@ const PERIOD_SEARCH_SECONDS: f64 = 5.0;
 /// How long before the sound returns an end sits, in seconds. By then the next video has begun,
 /// and not one frame of it may get in.
 const RETURN_LEAD_SECONDS: f64 = 0.1;
+/// How long before the picture returns from black an end sits, in seconds. ffmpeg gives the time of
+/// the first frame that is not black, rounded to a millisecond, and that frame may not get in.
+const BLACK_END_LEAD_SECONDS: f64 = 0.01;
 /// A silence ending this close to the end of the audio ran off it, in seconds. Audio and video
 /// end tens of milliseconds apart.
 const END_OF_AUDIO_MARGIN_SECONDS: f64 = 0.25;
@@ -91,6 +94,8 @@ pub enum Evidence {
     BlackOnly,
     /// Only silence.
     SilenceOnly,
+    /// Only the comparison of the versions, for the end of a region.
+    Comparison,
 }
 
 /// A fragment start, which is a keyframe (D-06).
@@ -113,7 +118,7 @@ pub struct StartCandidate {
     pub interval: Interval,
 }
 
-/// Which edge of a silence an end sits on.
+/// What happens at an end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EndEdge {
@@ -121,6 +126,12 @@ pub enum EndEdge {
     SoundStops,
     /// The sound returns, for a piece that closes in silence, such as on a closing card.
     SoundReturns,
+    /// The picture turns black while there is sound.
+    BlackBegins,
+    /// The picture returns from black while there is sound.
+    BlackEnds,
+    /// A region of the change ends.
+    RegionEnds,
 }
 
 /// A place a cut can end, which may be any frame.
@@ -128,7 +139,7 @@ pub enum EndEdge {
 pub struct EndCandidate {
     /// Stream time.
     pub time: f64,
-    /// Which edge of the silence it is.
+    /// What happens there.
     pub edge: EndEdge,
     /// What it rests on.
     pub evidence: Evidence,
@@ -224,36 +235,74 @@ pub fn start_candidates(
     )
 }
 
+/// Where an end ranks: a silence first, black without one last, as it is often part of a song and
+/// comes in numbers. The region's end is one row between them.
+fn end_rank(evidence: Evidence) -> u8 {
+    match evidence {
+        Evidence::Both => 0,
+        Evidence::SilenceOnly => 1,
+        Evidence::Comparison => 2,
+        Evidence::BlackOnly => 3,
+    }
+}
+
 /// Offers both edges of each silence, as only a person can tell whether what stays on screen in
-/// silence still belongs to the piece. Silence cut off at `end_of_audio` never returned.
+/// silence still belongs to the piece. Silence cut off at `end_of_audio` never returned. Pieces
+/// can also meet with no silence between them, so the `region_ends` and both edges of each black
+/// without a silence follow.
 pub fn end_candidates(
     black: &[Interval],
     silence: &[Interval],
+    region_ends: &[f64],
     end_of_audio: f64,
 ) -> Vec<EndCandidate> {
-    let mut all: Vec<EndCandidate> = silence
+    let at_silences = silence.iter().flat_map(|interval| {
+        let evidence = if black.iter().any(|b| b.overlap(interval).is_some()) {
+            Evidence::Both
+        } else {
+            Evidence::SilenceOnly
+        };
+        let stops = EndCandidate {
+            time: interval.start,
+            edge: EndEdge::SoundStops,
+            evidence,
+        };
+        let has_returned = interval.end < end_of_audio - END_OF_AUDIO_MARGIN_SECONDS;
+        let returns = has_returned.then_some(EndCandidate {
+            time: (interval.end - RETURN_LEAD_SECONDS).max(interval.start),
+            edge: EndEdge::SoundReturns,
+            evidence,
+        });
+        std::iter::once(stops).chain(returns)
+    });
+    let at_regions = region_ends.iter().map(|time| EndCandidate {
+        time: *time,
+        edge: EndEdge::RegionEnds,
+        evidence: Evidence::Comparison,
+    });
+    let at_blacks = black
         .iter()
-        .flat_map(|interval| {
-            let evidence = if black.iter().any(|b| b.overlap(interval).is_some()) {
-                Evidence::Both
-            } else {
-                Evidence::SilenceOnly
+        .filter(|b| !silence.iter().any(|s| s.overlap(b).is_some()))
+        .flat_map(|b| {
+            let end = |time, edge| EndCandidate {
+                time,
+                edge,
+                evidence: Evidence::BlackOnly,
             };
-            let stops = EndCandidate {
-                time: interval.start,
-                edge: EndEdge::SoundStops,
-                evidence,
-            };
-            let has_returned = interval.end < end_of_audio - END_OF_AUDIO_MARGIN_SECONDS;
-            let returns = has_returned.then_some(EndCandidate {
-                time: (interval.end - RETURN_LEAD_SECONDS).max(interval.start),
-                edge: EndEdge::SoundReturns,
-                evidence,
-            });
-            std::iter::once(stops).chain(returns)
-        })
-        .collect();
-    all.sort_by(|a, b| a.evidence.cmp(&b.evidence).then(a.time.total_cmp(&b.time)));
+            [
+                end(b.start, EndEdge::BlackBegins),
+                end(
+                    (b.end - BLACK_END_LEAD_SECONDS).max(b.start),
+                    EndEdge::BlackEnds,
+                ),
+            ]
+        });
+    let mut all: Vec<EndCandidate> = at_silences.chain(at_regions).chain(at_blacks).collect();
+    all.sort_by(|a, b| {
+        end_rank(a.evidence)
+            .cmp(&end_rank(b.evidence))
+            .then(a.time.total_cmp(&b.time))
+    });
     merged(
         all,
         |a, b| (a.time - b.time).abs() < SAME_END_SECONDS,
@@ -431,7 +480,7 @@ mod tests {
         let silence = [interval(10.0, 11.0), interval(10.0, 10.15)];
         let black = [interval(10.2, 10.4)];
 
-        let candidates = end_candidates(&black, &silence, 60.0);
+        let candidates = end_candidates(&black, &silence, &[], 60.0);
 
         let stops: Vec<&EndCandidate> = candidates
             .iter()
@@ -454,7 +503,7 @@ mod tests {
         let silence = [interval(10.0, 11.0), interval(30.0, 31.0)];
         let black = [interval(30.5, 32.0)];
 
-        let ends = end_candidates(&black, &silence, 60.0);
+        let ends = end_candidates(&black, &silence, &[], 60.0);
 
         let end = |time, edge, evidence| EndCandidate {
             time,
@@ -484,7 +533,7 @@ mod tests {
     // the video it is measured against.
     #[test]
     fn silence_reported_as_ending_at_the_end_of_the_audio_does_not_return() {
-        let ends = end_candidates(&[], &[interval(50.0, 59.98)], 60.0);
+        let ends = end_candidates(&[], &[interval(50.0, 59.98)], &[], 60.0);
 
         let times: Vec<f64> = ends.iter().map(|end| end.time).collect();
         assert_eq!(times, [50.0]);
@@ -492,7 +541,7 @@ mod tests {
 
     #[test]
     fn an_end_stays_inside_a_very_short_silence() {
-        let ends = end_candidates(&[], &[interval(10.0, 10.05)], 60.0);
+        let ends = end_candidates(&[], &[interval(10.0, 10.05)], &[], 60.0);
 
         assert!(ends.iter().all(|end| end.time >= 10.0));
     }
@@ -500,7 +549,7 @@ mod tests {
     // A closing card can stay on screen in silence, so the sound stops long before the piece ends.
     #[test]
     fn the_end_of_a_silent_closing_card_is_offered() {
-        let ends = end_candidates(&[], &[interval(22.5, 40.1)], 60.0);
+        let ends = end_candidates(&[], &[interval(22.5, 40.1)], &[], 60.0);
 
         assert!(
             ends.iter()
@@ -510,10 +559,76 @@ mod tests {
 
     #[test]
     fn silence_cut_off_by_the_end_of_the_audio_does_not_return() {
-        let ends = end_candidates(&[], &[interval(50.0, 60.0)], 60.0);
+        let ends = end_candidates(&[], &[interval(50.0, 60.0)], &[], 60.0);
 
         let times: Vec<f64> = ends.iter().map(|end| end.time).collect();
         assert_eq!(times, [50.0]);
+    }
+
+    fn end_times(ends: &[EndCandidate]) -> Vec<(f64, EndEdge)> {
+        ends.iter().map(|end| (end.time, end.edge)).collect()
+    }
+
+    #[test]
+    fn black_with_no_silence_offers_both_its_edges() {
+        let ends = end_candidates(&[interval(20.0, 21.0)], &[], &[], 60.0);
+
+        assert_eq!(
+            end_times(&ends),
+            [
+                (20.0, EndEdge::BlackBegins),
+                (21.0 - BLACK_END_LEAD_SECONDS, EndEdge::BlackEnds)
+            ]
+        );
+        assert!(ends.iter().all(|end| end.evidence == Evidence::BlackOnly));
+    }
+
+    #[test]
+    fn black_over_a_silence_offers_only_the_edges_of_the_silence() {
+        let ends = end_candidates(&[interval(20.0, 21.0)], &[interval(20.5, 22.0)], &[], 60.0);
+
+        assert_eq!(
+            end_times(&ends),
+            [
+                (20.5, EndEdge::SoundStops),
+                (22.0 - RETURN_LEAD_SECONDS, EndEdge::SoundReturns)
+            ]
+        );
+    }
+
+    #[test]
+    fn the_end_of_a_region_is_offered_where_nothing_else_is() {
+        let ends = end_candidates(&[], &[], &[30.0], 60.0);
+
+        assert_eq!(end_times(&ends), [(30.0, EndEdge::RegionEnds)]);
+        assert_eq!(ends[0].evidence, Evidence::Comparison);
+    }
+
+    #[test]
+    fn ends_rank_by_silence_then_the_region_then_black_alone() {
+        let black = [interval(5.0, 6.0), interval(40.0, 41.0)];
+        let silence = [interval(20.0, 20.1), interval(40.5, 40.6)];
+
+        let ends = end_candidates(&black, &silence, &[10.0], 60.0);
+
+        let mut evidence: Vec<Evidence> = ends.iter().map(|end| end.evidence).collect();
+        evidence.dedup();
+        assert_eq!(
+            evidence,
+            [
+                Evidence::Both,
+                Evidence::SilenceOnly,
+                Evidence::Comparison,
+                Evidence::BlackOnly
+            ]
+        );
+    }
+
+    #[test]
+    fn a_region_ending_where_the_sound_stops_is_offered_once() {
+        let ends = end_candidates(&[], &[interval(50.0, 60.0)], &[50.0], 60.0);
+
+        assert_eq!(end_times(&ends), [(50.0, EndEdge::SoundStops)]);
     }
 
     // The worked example from the measured facts: two blacks, 37,649.067 s apart.
