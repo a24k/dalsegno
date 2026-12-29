@@ -194,6 +194,9 @@ enum Command {
         /// The `description` tag of a cycle.
         #[arg(long)]
         description: Option<String>,
+        /// The language of the audio, as an ISO 639-2 code such as `jpn`.
+        #[arg(long)]
+        audio_language: Option<String>,
     },
     /// Show the programs, with the streams linked to each.
     Programs,
@@ -372,6 +375,7 @@ async fn run_remote(command: Command, url: &str, json: bool) -> anyhow::Result<O
             artist,
             date,
             description,
+            audio_language,
         } => {
             let args = catalog::ProgramArgs {
                 short_name,
@@ -381,6 +385,7 @@ async fn run_remote(command: Command, url: &str, json: bool) -> anyhow::Result<O
                 artist,
                 date,
                 description,
+                audio_language,
             };
             catalog::program(&client()?, &stream, &args, json).await?;
         }

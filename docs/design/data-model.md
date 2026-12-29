@@ -18,7 +18,8 @@ CREATE TABLE programs (
   name_template TEXT NOT NULL,
   addition_suffix TEXT NOT NULL,
   artist TEXT, content_date TEXT, description TEXT,
-  output_dir TEXT NOT NULL
+  output_dir TEXT NOT NULL,
+  audio_language TEXT                 -- ISO 639-2 code, such as jpn
 );
 
 CREATE TABLE streams (

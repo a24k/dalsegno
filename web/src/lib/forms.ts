@@ -11,6 +11,7 @@ export interface ProgramForm {
   artist: string
   contentDate: string
   description: string
+  audioLanguage: string
 }
 
 /** A form with nothing in it, for a new program. */
@@ -22,6 +23,7 @@ export const EMPTY_PROGRAM_FORM: ProgramForm = {
   artist: '',
   contentDate: '',
   description: '',
+  audioLanguage: '',
 }
 
 /** The form for a stored program. */
@@ -34,6 +36,7 @@ export function formOf(program: Program): ProgramForm {
     artist: program.artist ?? '',
     contentDate: program.content_date ?? '',
     description: program.description ?? '',
+    audioLanguage: program.audio_language ?? '',
   }
 }
 
@@ -50,6 +53,7 @@ export function programBody(form: ProgramForm): Record<string, string> {
     artist: form.artist.trim(),
     content_date: form.contentDate.trim(),
     description: form.description.trim(),
+    audio_language: form.audioLanguage.trim(),
   }
   if (form.nameTemplate.trim() !== '') {
     body.name_template = form.nameTemplate

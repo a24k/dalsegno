@@ -62,6 +62,7 @@ export interface Program {
   artist: string | null
   content_date: string | null
   description: string | null
+  audio_language: string | null
   output_dir: string
   stream_ids: number[]
 }

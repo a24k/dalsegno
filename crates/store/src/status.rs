@@ -441,6 +441,7 @@ mod tests {
                 artist: None,
                 content_date: None,
                 description: None,
+                audio_language: None,
                 output_dir: "Example TV".to_string(),
             })
             .unwrap()

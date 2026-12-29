@@ -4,7 +4,7 @@ use crate::database::{Database, StoreError};
 use rusqlite::{OptionalExtension, Row, params};
 
 const PROGRAM_COLUMNS: &str = "id, short_name, channel_id, name_template, addition_suffix, artist,
-                               content_date, description, output_dir";
+                               content_date, description, output_dir, audio_language";
 
 /// What a program is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,6 +23,8 @@ pub struct NewProgram {
     pub content_date: Option<String>,
     /// The `description` tag of a cycle.
     pub description: Option<String>,
+    /// The language of the audio, as an ISO 639-2 code.
+    pub audio_language: Option<String>,
     /// Folder inside the library that receives output.
     pub output_dir: String,
 }
@@ -48,6 +50,7 @@ fn program_from_row(row: &Row<'_>) -> rusqlite::Result<ProgramRow> {
             content_date: row.get(6)?,
             description: row.get(7)?,
             output_dir: row.get(8)?,
+            audio_language: row.get(9)?,
         },
     })
 }
@@ -57,8 +60,8 @@ impl Database {
     pub fn insert_program(&self, program: &NewProgram) -> Result<i64, StoreError> {
         self.connection.execute(
             "INSERT INTO programs (short_name, channel_id, name_template, addition_suffix, artist,
-                                   content_date, description, output_dir)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                                   content_date, description, output_dir, audio_language)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 program.short_name,
                 program.channel_id,
@@ -68,6 +71,7 @@ impl Database {
                 program.content_date,
                 program.description,
                 program.output_dir,
+                program.audio_language,
             ],
         )?;
         Ok(self.connection.last_insert_rowid())
@@ -78,7 +82,7 @@ impl Database {
         self.connection.execute(
             "UPDATE programs SET short_name = ?2, channel_id = ?3, name_template = ?4,
                                  addition_suffix = ?5, artist = ?6, content_date = ?7,
-                                 description = ?8, output_dir = ?9
+                                 description = ?8, output_dir = ?9, audio_language = ?10
              WHERE id = ?1",
             params![
                 id,
@@ -90,6 +94,7 @@ impl Database {
                 program.content_date,
                 program.description,
                 program.output_dir,
+                program.audio_language,
             ],
         )?;
         Ok(())
@@ -175,6 +180,7 @@ mod tests {
             artist: Some("Example".to_string()),
             content_date: Some("2026-01-01".to_string()),
             description: None,
+            audio_language: Some("jpn".to_string()),
             output_dir: "Example TV".to_string(),
         }
     }
@@ -258,6 +264,7 @@ mod tests {
         let id = database.insert_program(&program()).unwrap();
         let changed = NewProgram {
             artist: None,
+            audio_language: None,
             output_dir: "Elsewhere".to_string(),
             ..program()
         };

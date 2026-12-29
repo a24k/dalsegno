@@ -14,6 +14,11 @@ pub const MAX_TAG_BYTES: usize = 4096;
 /// Longest output folder with its parents, in bytes. A path of a file system holds 4096.
 const MAX_OUTPUT_DIR_BYTES: usize = 1024;
 
+/// Whether text can be a three-letter ISO 639-2 code, the only form an mp4 track holds.
+fn is_language_code(text: &str) -> bool {
+    text.len() == 3 && text.bytes().all(|byte| byte.is_ascii_lowercase())
+}
+
 /// Whether text holds control characters, which reach file tags, logs and terminals.
 pub fn has_control(text: &str) -> bool {
     text.chars().any(char::is_control)
@@ -37,6 +42,9 @@ pub enum ProgramError {
     /// A text holds a control character.
     #[error("the {0} holds a control character")]
     ControlCharacter(&'static str),
+    /// The audio language is not in the form a file's track holds.
+    #[error("the audio language must be a three-letter ISO 639-2 code, such as jpn")]
+    AudioLanguage,
     /// A name, folder or template is unusable.
     #[error("{0}")]
     Name(#[from] NameError),
@@ -61,6 +69,13 @@ pub fn check_program(program: &NewProgram) -> Result<(), ProgramError> {
         .is_some_and(has_control_in_lines)
     {
         return Err(ProgramError::ControlCharacter("description"));
+    }
+    if program
+        .audio_language
+        .as_deref()
+        .is_some_and(|language| !is_language_code(language))
+    {
+        return Err(ProgramError::AudioLanguage);
     }
     check_output_dir(&program.output_dir)?;
     check_template(
@@ -200,6 +215,7 @@ mod tests {
             artist: None,
             content_date: None,
             description: None,
+            audio_language: None,
             output_dir: "Example TV".to_string(),
         }
     }
@@ -279,6 +295,25 @@ mod tests {
             template.unwrap_err().to_string(),
             "unknown placeholder {oops} in the name template"
         );
+    }
+
+    #[test]
+    fn an_audio_language_is_three_lowercase_letters() {
+        let with = |language: &str| {
+            check_program(&NewProgram {
+                audio_language: Some(language.to_string()),
+                ..program("Example TV")
+            })
+        };
+
+        assert_eq!(with("jpn"), Ok(()));
+        for language in ["", "ja", "JPN", "japanese", "j1n", "日"] {
+            assert_eq!(
+                with(language),
+                Err(ProgramError::AudioLanguage),
+                "{language}"
+            );
+        }
     }
 
     #[test]

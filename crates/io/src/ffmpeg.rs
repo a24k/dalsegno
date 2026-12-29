@@ -68,6 +68,9 @@ pub struct Tags {
     pub date: String,
     /// `description`.
     pub description: String,
+    /// The `language` of the audio track, as an ISO 639-2 code. Without one, the track keeps
+    /// what its fragments say.
+    pub audio_language: Option<String>,
 }
 
 /// One muxing job. Streams are always copied (G4).
@@ -337,6 +340,12 @@ fn assembly_args(job: &Assembly) -> Vec<OsString> {
     args.extend(tag("artist", &job.tags.artist));
     args.extend(tag("date", &job.tags.date));
     args.extend(tag("description", &job.tags.description));
+    if let Some(language) = &job.tags.audio_language {
+        args.extend([
+            "-metadata:s:a:0".into(),
+            format!("language={language}").into(),
+        ]);
+    }
     args.push(job.output.as_os_str().to_owned());
     args
 }
@@ -522,6 +531,7 @@ mod tests {
                 artist: "Example".to_string(),
                 date: "2026-01-01".to_string(),
                 description: "Only a part".to_string(),
+                audio_language: None,
             },
             output: "/work/out.mp4".into(),
         }
@@ -568,6 +578,26 @@ mod tests {
         let args = strings(&assembly_args(&hostile));
 
         assert!(args.contains(&"title=a -y /etc/passwd; rm -rf /".to_string()));
+    }
+
+    #[test]
+    fn a_language_is_written_to_the_audio_only_when_given() {
+        let tagged = Assembly {
+            tags: Tags {
+                audio_language: Some("jpn".to_string()),
+                ..job().tags
+            },
+            ..job()
+        };
+        let has_language = |args: &[String]| args.iter().any(|arg| arg.contains("language"));
+
+        let args = strings(&assembly_args(&tagged));
+
+        assert!(
+            args.windows(2)
+                .any(|pair| pair[0] == "-metadata:s:a:0" && pair[1] == "language=jpn")
+        );
+        assert!(!has_language(&strings(&assembly_args(&job()))));
     }
 
     #[test]

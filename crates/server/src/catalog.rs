@@ -56,6 +56,7 @@ struct ProgramBody {
     artist: Option<String>,
     content_date: Option<String>,
     description: Option<String>,
+    audio_language: Option<String>,
 }
 
 /// Text that is empty once trimmed is no text.
@@ -79,6 +80,8 @@ impl ProgramBody {
             artist: optional_text(self.artist),
             content_date: optional_text(self.content_date),
             description: optional_text(self.description),
+            audio_language: optional_text(self.audio_language)
+                .map(|language| language.to_ascii_lowercase()),
             output_dir: self.output_dir.trim().to_string(),
         };
         check_program(&program).map_err(|error| invalid(&error.to_string()))?;
@@ -96,6 +99,7 @@ pub(crate) fn program_json(program: &ProgramRow, stream_ids: &[i64]) -> Value {
         "artist": program.program.artist,
         "content_date": program.program.content_date,
         "description": program.program.description,
+        "audio_language": program.program.audio_language,
         "output_dir": program.program.output_dir,
         "stream_ids": stream_ids,
     })
@@ -507,7 +511,8 @@ mod tests {
             &fixture,
             "POST",
             "/api/v1/programs",
-            json!({ "short_name": " Example TV ", "output_dir": "Example TV", "artist": "  " }),
+            json!({ "short_name": " Example TV ", "output_dir": "Example TV", "artist": "  ",
+                "audio_language": " JPN " }),
         )
         .await;
 
@@ -517,6 +522,7 @@ mod tests {
         assert_eq!(data["name_template"], "{name} {datetime}{suffix} ({year})");
         assert_eq!(data["addition_suffix"], "追加分");
         assert_eq!(data["artist"], Value::Null);
+        assert_eq!(data["audio_language"], "jpn");
         assert_eq!(data["channel_id"], Value::Null);
         assert_eq!(data["stream_ids"], json!([]));
     }
@@ -532,6 +538,7 @@ mod tests {
             json!({ "short_name": "Example TV", "output_dir": "x", "artist": "a".repeat(4097) }),
             json!({ "short_name": "Example TV", "output_dir": "x", "artist": "a\u{0}b" }),
             json!({ "short_name": "Example TV", "output_dir": "x", "description": "a\u{1b}b" }),
+            json!({ "short_name": "Example TV", "output_dir": "x", "audio_language": "ja" }),
             json!({ "short_name": "Example TV", "output_dir": (vec!["a"; 600].join("/")) }),
             json!({ "short_name": "Example TV", "output_dir": "x", "channel_id": "UC" }),
         ];

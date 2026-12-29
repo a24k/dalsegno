@@ -143,6 +143,7 @@ fn proposed_tags(
             .or_else(|| program.content_date.clone())
             .unwrap_or_else(|| named.iso_date()),
         description: edits.description.unwrap_or(description),
+        audio_language: program.audio_language.clone(),
     }
 }
 
@@ -443,6 +444,7 @@ mod tests {
                 artist: None,
                 content_date: Some("2026-01-01".to_string()),
                 description: Some("One pass".to_string()),
+                audio_language: None,
                 output_dir: "Example TV".to_string(),
             },
         }
@@ -745,6 +747,7 @@ mod tests {
             artist: String::new(),
             date: String::new(),
             description: "Mine".to_string(),
+            audio_language: None,
         };
 
         let text = info_json(&stream(), &tags).unwrap();
